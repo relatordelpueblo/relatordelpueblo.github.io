@@ -35,7 +35,13 @@ window.RPT_EQUIPOS = [
   { id: "central-cordoba", nombre: "Central Córdoba", corto: "CCO", forma: "clasico", activo: false, escudo: { tipo: "bastones", colores: ["#111111", "#ffffff"] } },
   { id: "defensa", nombre: "Defensa y Justicia", corto: "DYJ", forma: "espanol", activo: false, escudo: { tipo: "mitad", colores: ["#ffd400", "#00804a"] } },
   { id: "riestra", nombre: "Deportivo Riestra", corto: "RIE", forma: "recto", activo: false, escudo: { tipo: "franja-h", colores: ["#ffffff", "#111111"] } },
-  { id: "estudiantes-lp", nombre: "Estudiantes (LP)", corto: "EST", forma: "recto", activo: false, escudo: { tipo: "bastones", colores: ["#d1001f", "#ffffff"] } },
+  {
+    id: "estudiantes-lp", nombre: "Estudiantes (LP)", corto: "EST", forma: "recto", activo: true, escudo: { tipo: "bastones", colores: ["#d1001f", "#ffffff"] },
+    relatos: [
+      // "La Transmisión Pincha", la única partidaria según vivelaplata.com.ar (final Libertadores 2026)
+      { nombre: "Atentos Pinchas", relator: "Juan Manuel Tucci", tipo: "youtube", url: "https://www.youtube.com/channel/UCRqxJ75Dy7vkX2GyICdXHkg", lugar: "cancha", verificar: false }
+    ]
+  },
   { id: "estudiantes-rc", nombre: "Estudiantes (RC)", corto: "ERC", forma: "cuadrado", activo: false, escudo: { tipo: "franja-h", colores: ["#7cc7ec", "#ffffff"] } },
   {
     id: "gimnasia-lp", nombre: "Gimnasia (LP)", corto: "GEL", forma: "circulo", activo: true, escudo: { tipo: "franja-h", colores: ["#ffffff", "#0b2b6b"] },
