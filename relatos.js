@@ -39,7 +39,11 @@ window.RPT_EQUIPOS = [
     id: "estudiantes-lp", nombre: "Estudiantes (LP)", corto: "EST", forma: "recto", activo: true, escudo: { tipo: "bastones", colores: ["#d1001f", "#ffffff"] },
     relatos: [
       // "La Transmisión Pincha", la única partidaria según vivelaplata.com.ar (final Libertadores 2026)
-      { nombre: "Atentos Pinchas", relator: "Juan Manuel Tucci", tipo: "youtube", url: "https://www.youtube.com/channel/UCRqxJ75Dy7vkX2GyICdXHkg", lugar: "cancha", verificar: false }
+      { nombre: "Atentos Pinchas", relator: "Juan Manuel Tucci", tipo: "youtube", url: "https://www.youtube.com/channel/UCRqxJ75Dy7vkX2GyICdXHkg", lugar: "cancha", verificar: false },
+      // Radios de La Plata (relatan a Estudiantes y a Gimnasia; no son partidarias)
+      { nombre: "FM La Redonda (100.3)", relator: "Hernán Castro Balbi", tipo: "radio", url: "https://01.solumedia.com.ar:8290/stream", lugar: "cancha", verificar: false },
+      { nombre: "Radio Provincia (AM 1270)", relator: "Luciano Marcelli", tipo: "radio", url: "https://streaming.provinciaradio.com.ar:7008/am", lugar: "cancha", verificar: false },
+      { nombre: "Radio Universidad (AM 1390)", relator: "Damián Zárate", tipo: "radio", url: "https://stream.radiouniversidad.unlp.edu.ar:8050/am", lugar: "estudio", verificar: false }
     ]
   },
   { id: "estudiantes-rc", nombre: "Estudiantes (RC)", corto: "ERC", forma: "cuadrado", activo: false, escudo: { tipo: "franja-h", colores: ["#7cc7ec", "#ffffff"] } },
