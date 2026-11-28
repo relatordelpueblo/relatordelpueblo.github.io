@@ -17,6 +17,15 @@
   tresPicos, redondo, circulo, ovalo, cuadrado, globo, arco o escudoU. Si alguna no se parece, se corrige aca.
 */
 
+// Radios nacionales de Buenos Aires que transmiten fútbol de Primera. No son partidarias: se suman a los
+// clubes que todavía no tienen una radio propia con link. Todas dejan leer su audio (sincronización de un toque).
+const RADIOS_NACIONALES = [
+  { nombre: "La Red (AM 910)", relator: "", tipo: "radio", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/LA_RED_AM910AAC.aac", lugar: "cancha", verificar: true },
+  { nombre: "Radio Mitre (AM 790)", relator: "", tipo: "radio", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/AM790_56AAC.aac", lugar: "cancha", verificar: true },
+  { nombre: "Radio Rivadavia (AM 630)", relator: "", tipo: "radio", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/RIVADAVIAAAC.aac", lugar: "cancha", verificar: true },
+  { nombre: "Radio Continental (AM 590)", relator: "", tipo: "radio", url: "https://frontend.radiohdvivo.com/continental/live", lugar: "cancha", verificar: true }
+];
+
 window.RPT_EQUIPOS = [
   { id: "aldosivi", nombre: "Aldosivi", corto: "ALD", forma: "redondo", activo: false, escudo: { tipo: "bastones", colores: ["#00843d", "#ffd100"] } },
   { id: "argentinos", nombre: "Argentinos Juniors", corto: "ARG", forma: "circulo", activo: false, escudo: { tipo: "liso", colores: ["#d6202a", "#ffffff"] } },
@@ -61,7 +70,11 @@ window.RPT_EQUIPOS = [
     escudo: { tipo: "liso", colores: ["#d0021b", "#ffffff"] },
     relatos: [
       { nombre: "Muy Independiente", relator: "", tipo: "youtube", url: "https://www.youtube.com/channel/UCakYe1P-halMxM747KHAhZA", lugar: "estudio", verificar: false },
-      { nombre: "Fútbol al Rojo Vivo", relator: "", tipo: "youtube", url: "https://www.youtube.com/channel/UCkA_hDtd5UeiBIxiWsJ8HCg", lugar: "estudio", verificar: false }
+      { nombre: "Fútbol al Rojo Vivo", relator: "", tipo: "youtube", url: "https://www.youtube.com/channel/UCkA_hDtd5UeiBIxiWsJ8HCg", lugar: "estudio", verificar: false },
+      // "La Voz del Diablo" (eqradio.net/eventos/transmisiones-de-independiente). La radio no deja leer su audio: sincroniza con el método de 3 pasos
+      { nombre: "La Voz del Diablo (EQ Radio)", relator: "Gianfranco Durante", tipo: "radio", url: "https://server.laradio.online/proxy/julian_duarte?mp=/stream", lugar: "cancha", verificar: true },
+      // Radios nacionales (no partidarias): suelen transmitir los partidos de Primera
+      ...RADIOS_NACIONALES
     ]
   },
   { id: "ind-rivadavia", nombre: "Independiente Rivadavia", corto: "IRM", forma: "circulo", activo: false, escudo: { tipo: "liso", colores: ["#0b2b6b", "#ffffff"] } },
@@ -128,7 +141,9 @@ window.RPT_EQUIPOS = [
     relatos: [
       { nombre: "El Show de Vélez", relator: "", tipo: "youtube", url: "https://www.youtube.com/channel/UCW2lvHKcxz4fmIVdCCY3srA", lugar: "cancha", verificar: false },
       { nombre: "Vélez Digital", relator: "", tipo: "youtube", url: "https://www.youtube.com/channel/UCSKIGUQugcbjN4UMfZea77g", lugar: "cancha", verificar: false },
-      { nombre: "Vélez 670 (AM 670)", relator: "", tipo: "radio", url: "", lugar: "estudio", verificar: true }
+      { nombre: "Vélez 670 (AM 670)", relator: "", tipo: "radio", url: "", lugar: "estudio", verificar: true },
+      // Radios nacionales (no partidarias): suelen transmitir los partidos de Primera
+      ...RADIOS_NACIONALES
     ]
   }
 ];
