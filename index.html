@@ -75,6 +75,9 @@
   #hinchaChico svg.entrante { animation: fundirEntrada .5s ease-in-out; }
   @keyframes fundirEntrada { from { opacity: 0; } to { opacity: 1; } }
   #hinchaChico svg { overflow: hidden; }   /* el dibujo no se sale de su lugar ni se mete sobre los botones */
+  /* En el inicio, el hincha usa solo el alto que sobra, así "Relator del Pueblo" se ve sin scrollear
+     aunque el navegador ocupe parte de la pantalla (420px = logo, dial, frase y pie) */
+  #hinchaChico:not(.festejo) svg { max-height: max(150px, calc(100vh - 420px)); max-height: max(150px, calc(100dvh - 420px)); }
   #hinchaChico.chico { margin: 22px 70px 0; }
   #hinchaChico.chico.festejo { margin: 10px 20px 0; }
 
@@ -484,11 +487,11 @@
     d.classList.add("cerrando");
     setTimeout(() => { d.open = false; a.removeAttribute("style"); d.classList.remove("cerrando"); delete d.dataset.cerrando; }, 360);
   });
-  // Lo que grita el hincha de cada club en el cartel (los que no están, gritan "¡VAMOS!").
-  // Por ahora todos gritan "¡VAMOS!". Ejemplo para más adelante: RIV: "EL MÁS GRANDE, LEJOS"
+  // Lo que grita el hincha de cada club en el cartel (los que no están, gritan "DALEEEE").
+  // Por ahora todos gritan "DALEEEE". Ejemplo para más adelante: RIV: "EL MÁS GRANDE, LEJOS"
   // (las frases largas se reparten solas en 2 o 3 renglones, pero el hincha tapa parte del texto).
   const LEMAS = {};
-  const grito = cod => LEMAS[cod] || "¡VAMOS!";
+  const grito = cod => LEMAS[cod] || "DALEEEE";
   // Colores del muñeco cuando no conviene el automático: [cuerpo, sombra]
   const FIGURA = { RIV: ["#ffffff", "#e30613"] };
   function afiche(cod, texto, alto = 300) {
@@ -706,7 +709,7 @@
     $("p1").scrollTo({ top: 0, behavior: "smooth" });
     plegarAltura($("equipo"), () => { $("equipo").innerHTML = ""; });
     const h = $("hinchaChico");
-    h.classList.remove("chico", "festejo"); fundirHincha(afiche(null, "¡VAMOS!")); hinchaTexto = "¡VAMOS!";
+    h.classList.remove("chico", "festejo"); fundirHincha(afiche(null, "DALEEEE")); hinchaTexto = "DALEEEE";
     const b = $("bajada"); b.hidden = false; desplegarAltura(b);
   }
 
@@ -715,7 +718,7 @@
     aplicarTintas(null);
     $("c1").innerHTML = `
       <div class="equipo" id="equipo" hidden></div>
-      <div class="afiche" id="hinchaChico">${afiche(null, "¡VAMOS!")}</div>
+      <div class="afiche" id="hinchaChico">${afiche(null, "DALEEEE")}</div>
       <div class="bajada" id="bajada"><div class="t">Juega el amor de tu vida.<br>El relato lo elegís vos.</div></div>
       ${PIE}`;
   }
@@ -879,7 +882,7 @@
     window.RPTSync.montar($("reproductor"), datos, claveMemoria(), ui);
   }
   // El hincha chico de abajo cambia según el momento
-  let hinchaTexto = "¡VAMOS!";
+  let hinchaTexto = "DALEEEE";
   function hincha(texto, festejo) {
     const h = $("hinchaChico"); if (!h) return;
     h.classList.toggle("festejo", !!festejo);
