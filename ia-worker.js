@@ -21,11 +21,13 @@ env.allowLocalModels = true;
 env.localModelPath = BASE + "modelos/";
 env.backends.onnx.wasm.wasmPaths = BASE;             // el motor (onnxruntime) también desde la app, no desde jsDelivr
 
-// El modelo más grande está partido en 3 pedazos (para poder subirlo a GitHub desde la web, que
-// acepta archivos de hasta 25 MB). La primera vez se bajan los pedazos, se unen y queda guardado
-// en el dispositivo; las siguientes veces se usa lo guardado.
-const PARTIDOS = { "decoder_model_merged_quantized.onnx": 3 };
-const CACHE = "rdp-ia-v1";
+// Los dos archivos grandes del modelo están partidos en pedazos (para poder subirlos a GitHub desde la
+// web, que acepta archivos de hasta 25 MB). La primera vez se bajan los pedazos, se unen y quedan
+// guardados en el dispositivo; las siguientes veces se usa lo guardado.
+const PARTIDOS = { "encoder_model_quantized.onnx": 4, "decoder_model_merged_quantized.onnx": 7 };
+const CACHE = "rdp-ia-v2";
+// La versión anterior usaba un modelo más chico (Whisper base): se borra para no ocupar lugar de más.
+caches.delete("rdp-ia-v1").catch(() => {});
 env.useBrowserCache = false;
 env.useCustomCache = true;
 env.customCache = {
@@ -67,7 +69,9 @@ env.customCache = {
   }
 };
 
-const MODELO = "onnx-community/whisper-base_timestamped";
+// Whisper "small": entiende mucho mejor que "base" el relato que llega por el micrófono (nombres de
+// jugadores incluidos) y en un celu actual tarda parecido. Pesa ~240 MB y se descarga una sola vez.
+const MODELO = "onnx-community/whisper-small_timestamped";
 let transcriptor = null;
 let cargando = null;
 let dispositivo = "wasm";
@@ -81,7 +85,7 @@ async function cargar() {
         self.postMessage({ tipo: "progreso", archivo: p.file, cargado: p.loaded, total: p.total });
       }
     };
-    // Versión cuantizada (más liviana): ~77 MB, se descarga de la app una sola vez y queda guardada.
+    // Versión cuantizada (más liviana): ~240 MB, se descarga de la app una sola vez y queda guardada.
     transcriptor = await pipeline("automatic-speech-recognition", MODELO, {
       device: "wasm",
       dtype: { encoder_model: "q8", decoder_model_merged: "q8" },

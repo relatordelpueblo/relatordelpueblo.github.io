@@ -655,14 +655,16 @@
       const tele = [], relato = [], hecho = [];          // hecho: pedazos de la radio ya transcritos [desde, hasta]
       let teleFin = S, r = { ok: false, confianza: "baja" }, espera = 0, buscando = false, nivelBajo = true;
       const cubierto = (t) => hecho.some(([a, b]) => t >= a && t < b);
-      // Pedazos de 30 s de la radio (se pisan 5 s), alineados con lo que había al empezar
+      // Pedazos de 30 s de la radio (se pisan 5 s). El primero termina 5 s después de tocar SINCRONIZAR:
+      // así cubre el caso más común (radio unos segundos adelantada) y está listo enseguida.
+      const ANCLA = E0 + 5;
       function proximoPedazo(final) {
         const rr = cap.rango(); if (!rr) return null;
-        const desde = (S - X0) - 150, hasta = (teleFin - X0) + 35;   // donde puede estar la jugada
-        const medioTele = ((S + teleFin) / 2) - X0;
+        const desde = (S - X0) - 150, hasta = (Math.max(teleFin, S + 20) - X0) + 35;   // donde puede estar la jugada
+        const medioTele = ((S + Math.max(teleFin, S + 20)) / 2) - X0;
         let mejor = null;
-        for (let j = Math.floor((desde - E0) / 25); E0 - 30 + 25 * j < hasta; j++) {
-          const g = E0 - 30 + 25 * j;
+        for (let j = Math.floor((desde - ANCLA) / 25); ANCLA - 30 + 25 * j < hasta; j++) {
+          const g = ANCLA - 30 + 25 * j;
           let a = Math.max(g, rr[0]), b = Math.min(g + 30, rr[1]);
           if (b - a < 20) continue;                       // con menos de 20 s Whisper no es confiable
           if (b < g + 30 - 0.5 && !final) continue;      // todavía está llegando: se espera a que esté completo
@@ -677,7 +679,11 @@
       for (;;) {
         chequear();
         if (ahora() - S > 90) break;                     // nunca más de un minuto y medio
-        if (trozos.length) {
+        const ultimo = !grabando && espera >= 35;
+        const p = proximoPedazo(ultimo);
+        // Un pedazo nuevo de la tele se transcribe primero si todavía no hay ninguno; después, solo cuando
+        // ya se revisó la radio donde es razonable que esté la jugada (hasta ~40 s de adelanto)
+        if (trozos.length && (!tele.length || !p || p.puntos > 40)) {
           const t = trozos.shift();
           if (t.nivel > 0.004) nivelBajo = false;
           await iaLista; chequear();
@@ -687,9 +693,9 @@
           tele.push(...M.tokenizar(rt.chunks, t.inicio));
           teleFin = t.inicio + 20;
         } else {
-          const ultimo = !grabando && espera >= 35;
-          const p = proximoPedazo(ultimo);
-          if (p) {
+          // Mientras todavía no hay tele transcrita, solo se adelanta el pedazo de radio más probable
+          // (si no, se espera unos segundos a que esté completo en vez de gastar tiempo en otro)
+          if (p && (tele.length || p.puntos <= 25)) {
             const rec = cap.recorte(p.a, p.b);
             if (!rec) { hecho.push([p.a, p.b]); continue; }
             if (!buscando && tele.length) { buscando = true; ui.paso(2, "Buscando esa jugada en el relato…", [.5, .95, true]); }
