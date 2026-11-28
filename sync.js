@@ -579,6 +579,58 @@
     return delta; // no se pudo adelantar: el relato va atrasado respecto de la tele
   }
 
+  // ======================= Planteles (para reconocer a los jugadores) =======================
+  /*
+    planteles.json lo arma GitHub cada media hora (herramientas/planteles.mjs) con los planteles y,
+    los días de partido, las formaciones de los dos equipos. Viene de la propia página de la app.
+    Si no está o no hay datos del club, se sincroniza igual, sin nombres.
+  */
+  let planteles = null, plantelesHora = 0;
+  async function cargarPlanteles() {
+    if (planteles && ahora() - plantelesHora < 600) return planteles;
+    try {
+      const c = new AbortController(); const t = setTimeout(() => c.abort(), 4000);
+      const r = await fetch("planteles.json", { cache: "no-cache", signal: c.signal });
+      clearTimeout(t);
+      if (r.ok) { planteles = await r.json(); plantelesHora = ahora(); }
+    } catch {}
+    return planteles;
+  }
+  // Lista de jugadores del partido de hoy de ese club (los dos equipos), o su plantel si no hay partido
+  async function nombresDelPartido(relato) {
+    const M = window.RPTMotor, p = await cargarPlanteles(), cod = relato.club;
+    if (!p || !cod || !M.prepararNombres) return null;
+    const ya = Date.now();
+    const partido = (p.partidos || []).find(x => x.equipos && x.equipos.some(e => e.cod === cod) &&
+      ya > Date.parse(x.inicio) - 3 * 3600e3 && ya < Date.parse(x.inicio) + 4 * 3600e3);
+    const apellidos = [], ignorar = [relato.clubNombre || ""];
+    if (partido) {
+      for (const e of partido.equipos) {
+        let lista = [...(e.titulares || []), ...(e.suplentes || [])];
+        if (!lista.length && e.cod && p.clubes && p.clubes[e.cod]) lista = p.clubes[e.cod].jugadores || [];
+        apellidos.push(...lista);
+        ignorar.push(e.nombre || "", e.corto || "", e.sigla || "");
+      }
+    } else if (p.clubes && p.clubes[cod]) apellidos.push(...(p.clubes[cod].jugadores || []));
+    if (!apellidos.length) return null;
+    const N = M.prepararNombres(apellidos, ignorar);
+    N.partido = partido ? partido.equipos.map(e => e.corto || e.nombre).join(" vs ") : null;
+    return N;
+  }
+  // Con planteles: cadenas de jugadores. Sin planteles: la comparación general de palabras.
+  function comparar(tele, relato, N, opciones) {
+    const M = window.RPTMotor;
+    return N && N.sonidos.length && M.estimarCadenas ? M.estimarCadenas(tele, relato, opciones) : M.estimar(tele, relato, opciones);
+  }
+  // Texto que explica en qué se basó el resultado (o qué escuchó, si no encontró nada)
+  function explicar(r, tele, relato) {
+    if (r && r.ok && r.metodo === "nombres")
+      return `<br><small>Jugadores en el mismo orden: ${esc(r.palabras.join(" → "))} · coincidencia ${r.porcentaje}%</small>`;
+    if (r && r.ok) return `<br><small>Palabras que coincidieron: ${esc(r.palabras.slice(0, 6).join(", "))} · confianza ${r.confianza}</small>`;
+    const j = l => [...new Set(l.filter(x => x.jugador).map(x => x.jugador))].slice(0, 8).join(", ") || "ninguno";
+    return `<br><small>Jugadores que reconocí · en la tele: ${esc(j(tele))} · en el relato: ${esc(j(relato))}</small>`;
+  }
+
   // ======================= Sincronización =======================
   // Radios que dejan leer su audio: método directo (un solo paso). YouTube y el resto: método clásico.
   async function sincronizar(ui) {
@@ -621,9 +673,11 @@
     try {
       ui.paso(0, "Preparando…");
       const iaLista = ia.asegurar((p, total) => ui.descarga(p, total));
+      const nombresListos = nombresDelPartido(s.relato);   // planteles del partido (en paralelo)
       ui.paso(0, "Pidiendo permiso para usar el micrófono…");
       await grabador.iniciar();
       chequear();
+      const N = await nombresListos;
       rep.silenciar(true);                               // el celu se calla; la radio sigue entrando a la memoria
       if (!rep.sonando()) await rep.play();
       chequear();
@@ -690,7 +744,7 @@
           const rt = await ia.transcribir(t.audio);
           chequear();
           ui.texto("tele", rt.texto, true);
-          tele.push(...M.tokenizar(rt.chunks, t.inicio));
+          tele.push(...M.tokenizar(rt.chunks, t.inicio, N));
           teleFin = t.inicio + 20;
         } else {
           // Mientras todavía no hay tele transcrita, solo se adelanta el pedazo de radio más probable
@@ -703,7 +757,8 @@
             await iaLista; chequear();
             const rr = await ia.transcribir(rec.audio);
             chequear();
-            relato.push(...M.tokenizar(rr.chunks, rec.inicio).filter(w => !cubierto(w.t)));
+            relato.push(...M.tokenizar(rr.chunks, rec.inicio, N).filter(w => !cubierto(w.t)));
+            relato.sort((a, b) => a.t - b.t);
             hecho.push([rec.inicio, fin]);
             ui.texto("relato", rr.texto, true);
           } else if (grabando) {
@@ -718,7 +773,7 @@
           else break;
         }
         if (tele.length && relato.length) {
-          r = M.estimar(tele, relato, opciones);
+          r = comparar(tele, relato, N, opciones);
           if (r.confianza === "alta") break;
         }
       }
@@ -727,15 +782,16 @@
 
       if (!r.ok) {
         rep.silenciar(false);
-        ui.fin(false, nivelBajo
+        ui.fin(false, (nivelBajo
           ? "La tele se escuchó muy bajo. <strong>Subí el volumen de la tele</strong>, acercá el celu y probá de nuevo."
-          : "No encontré la misma jugada en la tele y en el relato. Probá de nuevo en un momento con acción (no en una pausa del partido).");
+          : "No encontré la misma jugada en la tele y en el relato. Probá de nuevo en un momento con acción (no en una pausa del partido).")
+          + explicar(null, tele, relato));
         return;
       }
 
       // ---- Aplicar ----
       const adelanto = r.X - (ahora() - rep.pos());      // cuánto más hay que retener el relato desde cómo suena ahora
-      s.diagnostico = { X: r.X, X0, adelantoAlEmpezar: r.X - X0, adelanto, segundos: ahora() - S, confianza: r.confianza, palabras: r.palabras };
+      s.diagnostico = { X: r.X, X0, adelantoAlEmpezar: r.X - X0, adelanto, segundos: ahora() - S, confianza: r.confianza, metodo: r.metodo || "palabras", palabras: r.palabras, partido: N && N.partido };
       const deseado = s.retenido + adelanto;            // lo que se guarda en la memoria de retrasos
       if (adelanto > 0.5) ui.paso(2, `¡La encontré! Atrasando el relato ${fmt(adelanto)} s…`, [.95, .99]);
       rep.silenciar(false);
@@ -743,8 +799,7 @@
       const dato = Memoria.guardar(s.clave, deseado, mem ? 0.4 : 1);
       ui.memoria(dato);
 
-      const palabras = r.palabras.slice(0, 6).join(", ");
-      const detalle = `<br><small>Palabras que coincidieron: ${esc(palabras)} · confianza ${r.confianza}</small>`;
+      const detalle = explicar(r, tele, relato);
       if (faltante > 0.5) {
         ui.fin(true, `El relato va <strong>${fmt(faltante)} s atrasado</strong> respecto de tu tele y no se puede adelantar. Si podés, <strong>pausá la tele ${Math.round(faltante)} segundos</strong> y después ajustá con los botones.` + detalle, true);
       } else {
@@ -783,10 +838,12 @@
 
       // La IA se descarga en paralelo (solo la primera vez).
       const iaLista = ia.asegurar((p, total) => ui.descarga(p, total));
+      const nombresListos = nombresDelPartido(s.relato);   // planteles del partido (en paralelo)
 
       ui.paso(0, "Pidiendo permiso para usar el micrófono…");
       await grabador.iniciar();
       chequear();
+      const N = await nombresListos;
 
       // El relato tiene que estar andando para tomar una referencia; después lo pausamos.
       rep.silenciar(true);
@@ -825,13 +882,13 @@
       ui.texto("tele", ra.texto); ui.texto("relato", rr.texto);
 
       const M = window.RPTMotor;
-      const tele = M.tokenizar(ra.chunks, teleA.inicio);
+      const tele = M.tokenizar(ra.chunks, teleA.inicio, N);
       // P de cada palabra del relato = posición al empezar a grabar + segundos dentro de la grabación
-      const relato = M.tokenizar(rr.chunks, Prel);
+      const relato = M.tokenizar(rr.chunks, Prel, N);
       const mem = Memoria.leer(s.clave);
       const previo = mem ? (W0 - P0 + mem.adelanto - retenido0) : null;
 
-      let r = M.estimar(tele, relato, { previo });
+      let r = comparar(tele, relato, N, { previo });
 
       // ---- Paso 3 (si hace falta): la tele todavía no llegó a esas jugadas ----
       if (r.confianza !== "alta") {
@@ -844,13 +901,13 @@
           const rt = await ia.transcribir(t.audio);
           chequear();
           ui.texto("tele", rt.texto, true);
-          tele.push(...M.tokenizar(rt.chunks, t.inicio));
-          r = M.estimar(tele, relato, { previo });
+          tele.push(...M.tokenizar(rt.chunks, t.inicio, N));
+          r = comparar(tele, relato, N, { previo });
         }
       }
 
       if (!r.ok) {
-        ui.fin(false, "No encontré coincidencias claras entre la tele y el relato. Puede que el relato vaya <strong>muy atrasado</strong>, que el audio se haya escuchado mal, o que estén en una pausa del partido. Probá de nuevo en una jugada con acción.");
+        ui.fin(false, "No encontré coincidencias claras entre la tele y el relato. Puede que el relato vaya <strong>muy atrasado</strong>, que el audio se haya escuchado mal, o que estén en una pausa del partido. Probá de nuevo en una jugada con acción." + explicar(null, tele, relato));
         await rep.play();
         return;
       }
@@ -864,8 +921,7 @@
       const dato = Memoria.guardar(s.clave, adelanto, mem ? 0.4 : 1);
       ui.memoria(dato);
 
-      const palabras = r.palabras.slice(0, 6).join(", ");
-      const detalle = `<br><small>Palabras que coincidieron: ${esc(palabras)} · confianza ${r.confianza}</small>`;
+      const detalle = explicar(r, tele, relato);
       if (faltante > 0.5) {
         ui.fin(true, `El relato va <strong>${fmt(faltante)} s atrasado</strong> respecto de tu tele y no se puede adelantar. Si podés, <strong>pausá la tele ${Math.round(faltante)} segundos</strong> y después ajustá con los botones.` + detalle, true);
       } else {
@@ -917,5 +973,5 @@
   function esc(t) { return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
   // _diag: solo para revisar cosas desde la consola del navegador (no manda nada a ningún lado)
-  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria, _diag: { sesion: () => sesion, ia, grabador } };
+  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; } } };
 })();

@@ -41,6 +41,16 @@ la tele unos segundos.
 | `ia-worker.js` | Corre Whisper (reconocimiento de voz) en el navegador |
 | `sync.js` | Micrófono, reproductores (YouTube y radio), asistente de 3 pasos y memoria de retrasos |
 | `prueba.html` + `pruebas/` | Prueba la IA con dos grabaciones (`tv.wav` y `relato.wav`), sin micrófono |
+| `planteles.json` | Planteles de los clubes y formaciones del día. **Se actualiza solo** cada media hora |
+| `herramientas/planteles.mjs` + `.github/workflows/planteles.yml` | La tarea que arma `planteles.json` con la información pública de ESPN. La ejecuta GitHub gratis; los celulares no se conectan a ESPN |
+
+### Cómo usa la app los planteles
+
+La IA a veces escribe mal los apellidos ("Mancusso", "Piobi"). Con la lista de jugadores del partido,
+la app los reconoce igual y busca **cadenas de jugadores**: los mismos nombres en el mismo orden en la
+tele y en el relato ("Piovi → Burgos → Mancuso"). Tres jugadores encadenados con el mismo desfase dan
+100 % de coincidencia; dos, 66 % (y necesitan alguna otra palabra que lo confirme); uno solo no alcanza.
+Los nombres de los equipos se ignoran: los dos relatores los dicen todo el tiempo.
 
 ## Probarlo en tu computadora
 

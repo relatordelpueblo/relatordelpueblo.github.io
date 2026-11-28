@@ -8,8 +8,10 @@
 
   Con X, en cualquier momento "ahora" el relato debería estar en la posición (ahora - X).
 
-  Las palabras que más pesan son los nombres propios (jugadores), las palabras
-  poco frecuentes y las secuencias de palabras que coinciden en el mismo orden.
+  Si se conocen los planteles (planteles.json), se usa estimarCadenas(): busca los mismos
+  jugadores nombrados en el mismo orden en la tele y en el relato. Si no, estimar(): las palabras
+  que más pesan son los nombres propios, las palabras poco frecuentes y las secuencias que
+  coinciden en el mismo orden.
 */
 (function (raiz) {
   "use strict";
@@ -35,12 +37,63 @@
       .toLowerCase().replace(/[^a-zñ]/g, "");
   }
 
+  // ---------------- Nombres de jugadores ----------------
+  // Cómo "suena" una palabra en castellano, para reconocer apellidos aunque la IA los escriba un poco mal
+  // (Gonsales = González, Mancusso = Mancuso, Barbosa = Barboza, Piobi = Piovi…)
+  function sonido(norm) {
+    let s = norm.replace(/ch/g, "1").replace(/h/g, "").replace(/1/g, "ch");
+    s = s.replace(/v/g, "b").replace(/w/g, "u").replace(/z/g, "s").replace(/c([ei])/g, "s$1").replace(/ll/g, "y")
+      .replace(/qu/g, "k").replace(/c/g, "k").replace(/g([ei])/g, "j$1").replace(/(.)\1+/g, "$1");
+    return s;
+  }
+  const NO_APELLIDO = new Set(["de", "del", "la", "las", "los", "van", "der", "den", "da", "do", "dos", "y", "e", "jr", "junior"]);
+
+  /*
+    Prepara la lista de jugadores del partido (apellidos) y las palabras a ignorar (nombres de los
+    equipos: los dos relatores los dicen todo el tiempo y no sirven para ubicar una jugada).
+    Los apellidos compuestos ("González Pírez", "Tobio Burgos") valen también por cada parte.
+  */
+  function prepararNombres(apellidos, ignorar) {
+    const porSonido = new Map();
+    for (const ap of apellidos || []) {
+      const jugador = normalizar(ap.replace(/\s+/g, "")) && ap.trim();
+      if (!jugador) continue;
+      const partes = ap.split(/[\s-]+/).map(normalizar).filter(p => p && !NO_APELLIDO.has(p));
+      for (const p of partes) {
+        if (p.length < 3 || (partes.length > 1 && p.length < 4)) continue;
+        const k = sonido(p);
+        if (!porSonido.has(k)) porSonido.set(k, jugador);
+      }
+    }
+    const ign = new Set();
+    for (const t of ignorar || []) for (const p of String(t).split(/[\s.()-]+/)) { const n = normalizar(p); if (n.length >= 3) ign.add(n); }
+    for (const n of ign) porSonido.delete(sonido(n));   // un "jugador" que se llame como el equipo no sirve
+    return { porSonido, sonidos: [...porSonido.keys()], ignorar: ign };
+  }
+
+  function buscarJugador(norm, N) {
+    if (!N || norm.length < 3) return null;
+    const k = sonido(norm);
+    if (N.porSonido.has(k)) return N.porSonido.get(k);
+    if (k.length < 5) return null;                       // los apellidos cortos tienen que coincidir justo
+    let mejor = null, dist = 9, empate = false;
+    for (const c of N.sonidos) {
+      if (Math.abs(c.length - k.length) > 2 || c.length < 5) continue;
+      const lim = Math.min(c.length, k.length) >= 8 ? 2 : 1;
+      const d = levenshtein(k, c, lim);
+      if (d > lim) continue;
+      if (d < dist) { dist = d; mejor = c; empate = false; } else if (d === dist && N.porSonido.get(c) !== N.porSonido.get(mejor)) empate = true;
+    }
+    return mejor && !empate ? N.porSonido.get(mejor) : null;
+  }
+
   /*
     Convierte la salida de Whisper ({chunks:[{text, timestamp:[ini, fin]}]})
     en una lista de palabras útiles, sumando "base" a cada tiempo
     (base = hora o posición del inicio de esa grabación).
+    Si se pasa N (de prepararNombres), marca los jugadores (campo "jugador") e ignora los nombres de los equipos.
   */
-  function tokenizar(chunks, base) {
+  function tokenizar(chunks, base, N) {
     const out = [];
     let finDeFrase = true;
     for (const c of chunks || []) {
@@ -52,10 +105,83 @@
       const norm = normalizar(limpia);
       const mayuscula = /^[A-ZÁÉÍÓÚÑ]/.test(limpia) && !finDeFrase;
       finDeFrase = /[.!?]["')]*$/.test(raw);
+      if (N && N.ignorar.has(norm)) continue;
+      const jugador = !COMUNES.has(norm) ? buscarJugador(norm, N) : null;
+      if (jugador) {
+        const prev = out[out.length - 1];
+        // "Mancuso, Mancuso" o "González Pírez" seguidos cuentan como una sola mención
+        if (prev && prev.jugador === jugador && base + ini - prev.t < 2) continue;
+        out.push({ t: base + ini, raw: limpia, norm: "@" + normalizar(jugador), cap: true, jugador });
+        continue;
+      }
       if (norm.length < 4 || COMUNES.has(norm)) continue;
       out.push({ t: base + ini, raw: limpia, norm, cap: mayuscula });
     }
     return out;
+  }
+
+  /*
+    Comparación por CADENAS DE JUGADORES (cuando se conocen los planteles).
+    Busca los mismos jugadores nombrados en el mismo orden, en la tele y en el relato, con el mismo
+    desfase X (±2,5 s) y sin grandes huecos entre uno y otro. Es lo que más confianza da:
+      3 o más jugadores distintos encadenados -> 100 % (confianza alta)
+      2 encadenados -> 66 % (media; solo vale si alguna otra palabra coincide en el mismo X)
+      1 -> no alcanza
+    Si hay otra cadena igual de larga con un X distinto, no se decide (podría ser casualidad).
+  */
+  function estimarCadenas(tele, relato, opciones) {
+    opciones = opciones || {};
+    const TOL = 2.5, HUECO = 15;
+    const A = tele.filter(x => x.jugador), B = relato.filter(x => x.jugador);
+    const pares = [];
+    for (const a of A) for (const b of B) {
+      if (a.jugador !== b.jugador) continue;
+      const X = a.t - b.t;
+      if (opciones.rango && (X < opciones.rango[0] || X > opciones.rango[1])) continue;
+      pares.push({ X, ta: a.t, tb: b.t, jug: a.jugador });
+    }
+    const vistos = { tele: [...new Set(A.map(x => x.jugador))], relato: [...new Set(B.map(x => x.jugador))] };
+    if (!pares.length) return { ok: false, confianza: "baja", motivo: "sin-cadena", apoyo: 0, vistos, metodo: "nombres" };
+
+    function cadenaEn(Xc) {
+      const Q = pares.filter(p => Math.abs(p.X - Xc) <= TOL).sort((a, b) => a.ta - b.ta || a.tb - b.tb);
+      const dist = Q.map(p => new Set([p.jug])), largo = Q.map(() => 1), prev = Q.map(() => -1);
+      let mejor = -1;
+      for (let x = 0; x < Q.length; x++) {
+        for (let y = 0; y < x; y++) {
+          const a = Q[y], b = Q[x];
+          if (b.ta <= a.ta || b.tb <= a.tb || b.ta - a.ta > HUECO || b.tb - a.tb > HUECO || Math.abs(b.X - a.X) > TOL) continue;
+          const d = new Set(dist[y]); d.add(b.jug);
+          if (d.size > dist[x].size || (d.size === dist[x].size && largo[y] + 1 > largo[x])) { dist[x] = d; largo[x] = largo[y] + 1; prev[x] = y; }
+        }
+        if (mejor < 0 || dist[x].size > dist[mejor].size || (dist[x].size === dist[mejor].size && largo[x] > largo[mejor])) mejor = x;
+      }
+      const cad = [];
+      for (let k = mejor; k >= 0; k = prev[k]) cad.unshift(Q[k]);
+      return cad;
+    }
+    const mediana = v => { const s = [...v].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+    let mejor = null;
+    for (const p of pares) {
+      const c = cadenaEn(p.X), d = new Set(c.map(q => q.jug)).size;
+      if (!mejor || d > mejor.d || (d === mejor.d && c.length > mejor.c.length)) mejor = { c, d, X: mediana(c.map(q => q.X)) };
+    }
+    let segundo = 0;
+    for (const p of pares) if (Math.abs(p.X - mejor.X) > 4) segundo = Math.max(segundo, new Set(cadenaEn(p.X).map(q => q.jug)).size);
+
+    // Otras palabras (no nombres) que coinciden con ese mismo desfase: sirven solo de confirmación
+    const otrasT = tele.filter(x => !x.jugador), otrasR = relato.filter(x => !x.jugador), extra = new Set();
+    for (const a of otrasT) for (const b of otrasR) if (Math.abs(a.t - b.t - mejor.X) <= 1.5 && parecidas(a.norm, b.norm)) extra.add(a.norm);
+
+    let confianza = "baja";
+    if (mejor.d >= 3 && segundo < mejor.d) confianza = "alta";
+    else if (mejor.d === 2 && segundo < 2 && extra.size >= 1) confianza = "media";
+    const porcentaje = mejor.d >= 3 ? 100 : mejor.d === 2 ? 66 : 33;
+    return {
+      ok: confianza !== "baja", X: mejor.X, confianza, porcentaje, apoyo: mejor.d, segundo, extra: extra.size,
+      palabras: mejor.c.map(q => q.jug).filter((j, i, v) => v.indexOf(j) === i), vistos, metodo: "nombres"
+    };
   }
 
   function levenshtein(a, b, max) {
@@ -162,7 +288,7 @@
     return { ok: confianza !== "baja", X, confianza, apoyo, palabras, puntaje: mejor.s, segundo: segundo.s, ratio, pares: pares.length };
   }
 
-  const api = { normalizar, tokenizar, estimar, parecidas };
+  const api = { normalizar, tokenizar, estimar, estimarCadenas, prepararNombres, parecidas, sonido };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.RPTMotor = api;
 })(typeof window !== "undefined" ? window : globalThis);

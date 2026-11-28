@@ -870,7 +870,7 @@
 
   function montarRelato() {
     const r = st.relatos[st.sel];
-    const datos = { ...r };
+    const datos = { ...r, club: st.cod, clubNombre: (POR_COD[st.cod] || {}).nombre || "" };   // el club sirve para buscar sus planteles
     if (r.tipo === "youtube") {
       const v = idYouTube(r.url);
       // youtube-nocookie.com: la versión de YouTube que no deja cookies de seguimiento hasta que se reproduce
