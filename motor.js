@@ -96,6 +96,7 @@
   /*
     tele, relato: listas de tokenizar()
     opciones.previo: X esperado (por ejemplo, de la memoria), opcional
+    opciones.rango: [min, max] valores de X posibles; los pares fuera de ese rango se ignoran (opcional)
     Devuelve { ok, X, confianza, apoyo, palabras, puntaje, segundo, pares }
   */
   function estimar(tele, relato, opciones) {
@@ -114,7 +115,8 @@
         let p = cache.get(k);
         if (p === undefined) { p = parecidas(a.norm, b.norm); cache.set(k, p); }
         if (!p) continue;
-        const w = (pesoBase(a) * pesoBase(b)) / ((cTele.get(a.norm) || 1) * (cRel.get(b.norm) || 1));
+        if (opciones.rango && (a.t - b.t < opciones.rango[0] || a.t - b.t > opciones.rango[1])) continue;
+        const w =(pesoBase(a) * pesoBase(b)) / ((cTele.get(a.norm) || 1) * (cRel.get(b.norm) || 1));
         pares.push({ i, j, X: a.t - b.t, w, norm: a.norm, raw: a.raw });
       }
     }

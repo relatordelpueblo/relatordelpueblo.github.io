@@ -2,13 +2,23 @@
   Relator del Pueblo — Sincronización.
 
   Cómo funciona (resumen para quien quiera mejorarlo):
+
+  MÉTODO DIRECTO (radios): un solo toque, sin pasos.
+    Mientras la radio suena, la app guarda en memoria sus últimos ~150 s, leídos directo de
+    internet (limpios). Al sincronizar, la radio se calla (sigue andando), el micrófono escucha
+    la tele de a 20 s y la IA busca esa misma jugada en lo que guardó de la radio.
+    Ver sincronizarDirecto().
+
+  MÉTODO CLÁSICO (YouTube, y radios que no dejan leer su audio):
     Paso 1  La tele suena, el relato está en pausa. Grabamos ~20 s de la tele.
     Paso 2  La tele en silencio. El relato suena por el parlante del dispositivo
             desde donde quedó pausado. Grabamos ~20 s del relato.
             -> Si con eso ya hay coincidencias claras, listo.
-    Paso 3  (si hace falta) La tele vuelve a sonar. Grabamos de a 10 s hasta 60 s
+    Paso 3  (si hace falta) La tele vuelve a sonar. Grabamos de a 20 s hasta 60 s
             y vamos comparando, porque si el relato va adelantado la tele
             "llega" a esa jugada unos segundos después.
+
+  Whisper necesita pedazos de 20 s o más: con menos entiende peor y ubica mal las palabras.
 
   Cada palabra de la tele tiene la hora del reloj del dispositivo (T) y cada
   palabra del relato tiene la posición del reproductor (P). Buscamos el X = T - P
@@ -96,6 +106,25 @@
   };
 
   // ======================= Micrófono =======================
+  // Pieza de audio que junta el sonido de a bloques de 4096 muestras y se los pasa a la app.
+  async function cargarCaptura(ctx) {
+    const codigo = `
+      class Captura extends AudioWorkletProcessor {
+        constructor() { super(); this.buf = new Float32Array(4096); this.n = 0; }
+        process(inputs) {
+          const ch = inputs[0] && inputs[0][0];
+          if (ch) for (let i = 0; i < ch.length; i++) {
+            this.buf[this.n++] = ch[i];
+            if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
+          }
+          return true;
+        }
+      }
+      registerProcessor("rpt-captura", Captura);`;
+    const url = URL.createObjectURL(new Blob([codigo], { type: "application/javascript" }));
+    try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+  }
+
   class Grabador {
     async iniciar() {
       if (this.ctx) { if (this.ctx.state === "suspended") await this.ctx.resume(); return; }
@@ -107,22 +136,7 @@
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
       });
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const codigo = `
-        class Captura extends AudioWorkletProcessor {
-          constructor() { super(); this.buf = new Float32Array(4096); this.n = 0; }
-          process(inputs) {
-            const ch = inputs[0] && inputs[0][0];
-            if (ch) for (let i = 0; i < ch.length; i++) {
-              this.buf[this.n++] = ch[i];
-              if (this.n === this.buf.length) { this.port.postMessage(this.buf.slice(0)); this.n = 0; }
-            }
-            return true;
-          }
-        }
-        registerProcessor("rpt-captura", Captura);`;
-      const url = URL.createObjectURL(new Blob([codigo], { type: "application/javascript" }));
-      await this.ctx.audioWorklet.addModule(url);
-      URL.revokeObjectURL(url);
+      await cargarCaptura(this.ctx);
       const fuente = this.ctx.createMediaStreamSource(this.stream);
       this.nodo = new AudioWorkletNode(this.ctx, "rpt-captura");
       this.sr = this.ctx.sampleRate;
@@ -187,6 +201,116 @@
       const s = off.createBufferSource(); s.buffer = b; s.connect(off.destination); s.start();
       const r = await off.startRendering();
       return r.getChannelData(0).slice(0);
+    }
+  }
+
+  // ======================= Memoria corta del relato (radios) =======================
+  /*
+    Mientras la radio suena, la app guarda los últimos ~150 s de su audio tal como llega por internet
+    (limpio, sin pasar por el parlante ni el micrófono). Al sincronizar busca ahí la jugada que escucha
+    en la tele. Queda solo en la memoria del dispositivo: no se guarda en disco ni se envía a ningún lado,
+    y se borra al cerrar el relato.
+    Hace falta que la radio deje leer su audio (CORS) y que el navegador tenga captureStream
+    (Chrome, Edge y los navegadores de Android). Si no se puede, se usa la sincronización clásica.
+  */
+  const CAPTURA_SEG = 150;
+  const capturaPosible = () => typeof HTMLMediaElement !== "undefined" && "captureStream" in HTMLMediaElement.prototype;
+
+  class CapturaRelato {
+    constructor(audio) {
+      this.a = audio; this.activa = true; this.tramos = []; this.ctx = null; this.pista = null; this.ultima = -1;
+      this.alSonar = () => this.conectar();
+      this.alVaciar = () => { this.tramos = []; this.ultima = -1; };   // al reconectar, la posición vuelve a 0
+      audio.addEventListener("playing", this.alSonar);
+      audio.addEventListener("emptied", this.alVaciar);
+    }
+    disponible() { return this.activa && !!this.fuente; }
+    desactivar() { this.activa = false; this.cerrar(); }
+    async conectar() {
+      if (!this.activa || this.conectando) return;
+      this.conectando = true;
+      try {
+        if (!this.stream) this.stream = this.a.captureStream();
+        const viva = () => this.stream.getAudioTracks().find(t => t.readyState === "live");
+        let pista = viva();
+        for (let i = 0; !pista && i < 20; i++) { await esperar(0.1); pista = viva(); }
+        if (!pista || pista === this.pista) return;
+        if (!this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+          await cargarCaptura(this.ctx);
+          this.nodo = new AudioWorkletNode(this.ctx, "rpt-captura");
+          const mudo = this.ctx.createGain(); mudo.gain.value = 0;
+          this.nodo.connect(mudo).connect(this.ctx.destination);
+          this.nodo.port.onmessage = e => this.recibir(e.data);
+          this.razon = this.ctx.sampleRate / 16000; this.acum = 0; this.suma = 0; this.cuenta = 0;
+        }
+        if (this.fuente) try { this.fuente.disconnect(); } catch {}
+        this.fuente = this.ctx.createMediaStreamSource(new MediaStream([pista]));
+        this.fuente.connect(this.nodo);
+        this.pista = pista;
+        if (this.ctx.state === "suspended") await this.ctx.resume();
+      } catch (e) {
+        console.warn("No se puede leer el audio del relato; se usa la sincronización clásica.", e);
+        this.desactivar();
+      } finally { this.conectando = false; }
+    }
+    // Llega un bloque de audio de la radio: se pasa a 16 kHz y se anota en qué posición del reproductor está.
+    recibir(bloque) {
+      const pos = this.a.currentTime;
+      const quieta = this.a.paused || this.a.readyState < 3 || pos <= this.ultima + 0.01;
+      this.ultima = pos;
+      if (quieta) return;                                   // en pausa o cargando: lo que llega es silencio
+      const r = this.razon, out = new Float32Array(Math.ceil(bloque.length / r) + 1);
+      let n = 0;
+      for (let i = 0; i < bloque.length; i++) {             // promedio de cada grupo de muestras (sirve de filtro)
+        this.suma += bloque[i]; this.cuenta++; this.acum++;
+        if (this.acum >= r) { out[n++] = this.suma / this.cuenta; this.acum -= r; this.suma = 0; this.cuenta = 0; }
+      }
+      if (!n) return;
+      const ini = pos - (this.ctx.baseLatency || 0) - n / 16000;
+      let t = this.tramos[this.tramos.length - 1];
+      if (!t || Math.abs(ini - (t.p0 + t.n / 16000)) > 0.3) { t = { p0: ini, partes: [], n: 0 }; this.tramos.push(t); }
+      t.partes.push(out.slice(0, n)); t.n += n;
+      let total = this.tramos.reduce((s, x) => s + x.n, 0);
+      while (total > CAPTURA_SEG * 16000 && this.tramos.length) {   // se descarta lo más viejo
+        const x = this.tramos[0], p = x.partes.shift();
+        x.n -= p.length; x.p0 += p.length / 16000; total -= p.length;
+        if (!x.partes.length) this.tramos.shift();
+      }
+    }
+    // [posición más vieja, posición más nueva] que hay guardadas
+    rango() {
+      if (!this.tramos.length) return null;
+      const u = this.tramos[this.tramos.length - 1];
+      return [this.tramos[0].p0, u.p0 + u.n / 16000];
+    }
+    // El audio guardado entre dos posiciones del reproductor (del tramo continuo que más cubre)
+    recorte(desde, hasta) {
+      let mejor = null, largo = 0;
+      for (const t of this.tramos) {
+        const a = Math.max(desde, t.p0), b = Math.min(hasta, t.p0 + t.n / 16000);
+        if (b - a > largo) { largo = b - a; mejor = { t, a, b }; }
+      }
+      if (!mejor || largo < 3) return null;
+      const { t, a, b } = mejor;
+      const i0 = Math.round((a - t.p0) * 16000), i1 = Math.round((b - t.p0) * 16000);
+      const audio = new Float32Array(i1 - i0);
+      let o = 0, base = 0;
+      for (const p of t.partes) {
+        const s = Math.max(i0 - base, 0), e = Math.min(i1 - base, p.length);
+        if (e > s) { audio.set(p.subarray(s, e), o); o += e - s; }
+        base += p.length;
+        if (base >= i1) break;
+      }
+      return { inicio: a, audio };
+    }
+    cerrar() {
+      this.a.removeEventListener("playing", this.alSonar);
+      this.a.removeEventListener("emptied", this.alVaciar);
+      if (this.nodo) { this.nodo.port.onmessage = null; try { this.nodo.disconnect(); } catch {} }
+      if (this.fuente) try { this.fuente.disconnect(); } catch {}
+      if (this.ctx) this.ctx.close().catch(() => {});
+      this.tramos = []; this.ctx = this.nodo = this.fuente = this.pista = null;
     }
   }
 
@@ -334,6 +458,9 @@
       // Reproductor propio, como una radio chica: tecla de play, luz de estado y vúmetro
       caja.classList.add("radio");
       const audio = document.createElement("audio");
+      // Para poder leer el audio de la radio (memoria corta para sincronizar) hay que pedirlo "con permiso" (CORS)
+      var captura = capturaPosible() ? new CapturaRelato(audio) : null;
+      if (captura) audio.crossOrigin = "anonymous";
       audio.preload = "none"; audio.src = relato.url;
       caja.innerHTML = `<div class="prog"><b></b><span></span></div>
         <div class="radio-fila">
@@ -363,8 +490,17 @@
       audio.addEventListener("play", () => { if (audio.readyState < 3) estado("carga", "Sintonizando…", ICONO_PAUSA); });
       // Si el stream se corta, reconecta solo hasta 2 veces antes de avisar
       let reintentos = 0;
+      let yaSono = false;
+      audio.addEventListener("playing", () => { yaSono = true; });
       audio.addEventListener("error", () => {
         if (!audio.error || audio.error.code === 1) return;          // 1 = cancelado por nosotros, no es un error real
+        if (audio.crossOrigin && !yaSono) {
+          // Puede ser una radio que no deja leer su audio: se escucha igual, pero se sincroniza con el método clásico
+          audio.removeAttribute("crossorigin");
+          if (captura) captura.desactivar();
+          audio.src = relato.url; audio.load(); audio.play().catch(() => {});
+          return;
+        }
         if (reintentos < 2) {
           reintentos++;
           estado("carga", "Reconectando…", ICONO_PAUSA);
@@ -376,7 +512,7 @@
       controlesBloqueo(relato, audio);
       rep = new ReproductorAudio(audio);
     }
-    sesion = { rep, relato, clave: claveMemoria, retenido: 0, ui, cancelar: null, memoriaAplicada: false };
+    sesion = { rep, relato, clave: claveMemoria, retenido: 0, ui, cancelar: null, memoriaAplicada: false, captura: captura || null };
     const mem = Memoria.leer(claveMemoria);
     ui.memoria(mem);
     // Si hay un retraso recordado y el relato va adelantado, lo aplicamos apenas empiece a sonar.
@@ -397,6 +533,7 @@
 
   function desmontar() {
     if (sesion && sesion.cancelar) sesion.cancelar.cancelado = true;
+    if (sesion && sesion.captura) sesion.captura.cerrar();   // se borra la memoria corta del relato
     sesion = null;
     limpiarControlesBloqueo();
     mantenerPantalla("youtube", false);
@@ -442,10 +579,191 @@
     return delta; // no se pudo adelantar: el relato va atrasado respecto de la tele
   }
 
-  // ======================= Asistente de sincronización =======================
+  // ======================= Sincronización =======================
+  // Radios que dejan leer su audio: método directo (un solo paso). YouTube y el resto: método clásico.
   async function sincronizar(ui) {
     const s = sesion;
+    if (!s || s.cancelar) return;
+    if (s.captura && s.captura.activa) {
+      if (!s.captura.disponible()) {
+        // Todavía no sonó nunca: se pone a andar sin sonido para empezar a guardar su audio
+        try {
+          s.rep.silenciar(true);
+          if (!s.rep.sonando()) await s.rep.play();
+          for (let i = 0; i < 30 && s.captura.activa && !s.captura.disponible(); i++) await esperar(0.1);
+        } catch {}
+      }
+      if (sesion === s && s.captura.disponible()) return sincronizarDirecto(s, ui);
+      s.rep.silenciar(false);
+    }
+    return sincronizarClasico(ui);
+  }
+
+  /*
+    Método directo, sin pasos para el usuario:
+      - La radio sigue andando pero SIN SONIDO (así el micrófono escucha solo la tele). Su audio sigue
+        entrando limpio a la memoria corta.
+      - El micrófono escucha la tele de a 20 s (hasta 40 s, o 60 s si la radio recién empezó a sonar).
+      - La IA transcribe la tele y los pedazos de la radio donde puede estar esa misma jugada,
+        empezando por los más probables, hasta encontrarla.
+      - Como la radio casi siempre va adelantada, la jugada que se ve en la tele ya pasó por la radio:
+        está en la memoria corta. Si la radio fuera atrasada, se espera a que llegue (hasta ~35 s).
+    Igual que en el clásico: X = horaTele - posiciónRelato; después el relato va a la posición (ahora - X).
+  */
+  async function sincronizarDirecto(s, ui) {
+    const cancelar = { cancelado: false };
+    s.cancelar = cancelar;
+    const chequear = () => { if (cancelar.cancelado || sesion !== s) throw new Error("cancelado"); };
+    const rep = s.rep, cap = s.captura, M = window.RPTMotor;
+    let grabando = false, avisar = null;
+    mantenerPantalla("sincronizar", true);
+    if (ui.pasos) ui.pasos(["1 · Escuchar la tele", "2 · Buscar la jugada"], { 1: "OÍDO", 2: "UFFF" });
+    try {
+      ui.paso(0, "Preparando…");
+      const iaLista = ia.asegurar((p, total) => ui.descarga(p, total));
+      ui.paso(0, "Pidiendo permiso para usar el micrófono…");
+      await grabador.iniciar();
+      chequear();
+      rep.silenciar(true);                               // el celu se calla; la radio sigue entrando a la memoria
+      if (!rep.sonando()) await rep.play();
+      chequear();
+
+      const S = ahora(), X0 = S - rep.pos();             // X que correspondería a "la radio, tal como viene ahora"
+      const r0 = cap.rango();
+      const E0 = r0 ? r0[1] : rep.pos();                 // hasta dónde había audio guardado al empezar
+      const maxTele = !r0 || r0[1] - r0[0] < 60 ? 60 : 40;
+      const mem = Memoria.leer(s.clave);
+      const dPrevio = mem && isFinite(mem.adelanto) ? mem.adelanto - s.retenido : null;   // cuánto adelantada la esperamos
+      const opciones = { previo: dPrevio != null ? X0 + dPrevio : null, rango: [X0 - 35, X0 + 150] };
+
+      // La tele se graba de a 10 s mientras la IA trabaja con lo que ya hay
+      const trozos = [];
+      let teleSeg = 0;
+      grabando = true;
+      ui.paso(1, "Escuchando la tele… Dejala con volumen y el celu cerca.", [0, .5]);
+      (async () => {
+        try {
+          while (grabando && teleSeg < maxTele) {
+            // de a 20 s: con pedazos más cortos Whisper entiende peor y ubica mal las palabras
+            const t = await grabador.grabar(20, p => { if (grabando && !buscando) ui.progreso((teleSeg + 20 * p) / maxTele); }, cancelar);
+            teleSeg += 20; trozos.push(t);
+            if (avisar) { avisar(); avisar = null; }
+          }
+        } catch {} finally { grabando = false; if (avisar) { avisar(); avisar = null; } }
+      })();
+
+      const tele = [], relato = [], hecho = [];          // hecho: pedazos de la radio ya transcritos [desde, hasta]
+      let teleFin = S, r = { ok: false, confianza: "baja" }, espera = 0, buscando = false, nivelBajo = true;
+      const cubierto = (t) => hecho.some(([a, b]) => t >= a && t < b);
+      // Pedazos de 30 s de la radio (se pisan 5 s), alineados con lo que había al empezar
+      function proximoPedazo(final) {
+        const rr = cap.rango(); if (!rr) return null;
+        const desde = (S - X0) - 150, hasta = (teleFin - X0) + 35;   // donde puede estar la jugada
+        const medioTele = ((S + teleFin) / 2) - X0;
+        let mejor = null;
+        for (let j = Math.floor((desde - E0) / 25); E0 - 30 + 25 * j < hasta; j++) {
+          const g = E0 - 30 + 25 * j;
+          let a = Math.max(g, rr[0]), b = Math.min(g + 30, rr[1]);
+          if (b - a < 20) continue;                       // con menos de 20 s Whisper no es confiable
+          if (b < g + 30 - 0.5 && !final) continue;      // todavía está llegando: se espera a que esté completo
+          if (hecho.some(([c, d]) => a >= c - 0.5 && b <= d + 0.5)) continue;
+          const d = medioTele - (a + b) / 2;             // qué tan adelantada estaría la radio si la jugada está acá
+          const puntos = dPrevio != null ? Math.abs(d - dPrevio) : (d >= -5 ? d : 200 - d);
+          if (!mejor || puntos < mejor.puntos) mejor = { a, b, puntos };
+        }
+        return mejor;
+      }
+
+      for (;;) {
+        chequear();
+        if (ahora() - S > 90) break;                     // nunca más de un minuto y medio
+        if (trozos.length) {
+          const t = trozos.shift();
+          if (t.nivel > 0.004) nivelBajo = false;
+          await iaLista; chequear();
+          const rt = await ia.transcribir(t.audio);
+          chequear();
+          ui.texto("tele", rt.texto, true);
+          tele.push(...M.tokenizar(rt.chunks, t.inicio));
+          teleFin = t.inicio + 20;
+        } else {
+          const ultimo = !grabando && espera >= 35;
+          const p = proximoPedazo(ultimo);
+          if (p) {
+            const rec = cap.recorte(p.a, p.b);
+            if (!rec) { hecho.push([p.a, p.b]); continue; }
+            if (!buscando && tele.length) { buscando = true; ui.paso(2, "Buscando esa jugada en el relato…", [.5, .95, true]); }
+            const fin = rec.inicio + rec.audio.length / 16000;   // antes de mandarlo: al pasarlo a la IA queda vacío acá
+            await iaLista; chequear();
+            const rr = await ia.transcribir(rec.audio);
+            chequear();
+            relato.push(...M.tokenizar(rr.chunks, rec.inicio).filter(w => !cubierto(w.t)));
+            hecho.push([rec.inicio, fin]);
+            ui.texto("relato", rr.texto, true);
+          } else if (grabando) {
+            await new Promise(res => { avisar = res; setTimeout(res, 1000); });
+            continue;
+          } else if (!ultimo && (cap.rango() || [0, 0])[1] < (teleFin - X0) + 35) {
+            // La radio podría venir atrasada: se espera a que llegue un poco más de audio
+            if (!buscando) { buscando = true; ui.paso(2, "Buscando esa jugada en el relato…", [.5, .95, true]); }
+            await esperar(2); espera += 2;
+            continue;
+          } else if (!ultimo) { espera = 35; continue; }
+          else break;
+        }
+        if (tele.length && relato.length) {
+          r = M.estimar(tele, relato, opciones);
+          if (r.confianza === "alta") break;
+        }
+      }
+      grabando = false;
+      grabador.detener();                                 // el micrófono se cierra apenas termina de escuchar
+
+      if (!r.ok) {
+        rep.silenciar(false);
+        ui.fin(false, nivelBajo
+          ? "La tele se escuchó muy bajo. <strong>Subí el volumen de la tele</strong>, acercá el celu y probá de nuevo."
+          : "No encontré la misma jugada en la tele y en el relato. Probá de nuevo en un momento con acción (no en una pausa del partido).");
+        return;
+      }
+
+      // ---- Aplicar ----
+      const adelanto = r.X - (ahora() - rep.pos());      // cuánto más hay que retener el relato desde cómo suena ahora
+      s.diagnostico = { X: r.X, X0, adelantoAlEmpezar: r.X - X0, adelanto, segundos: ahora() - S, confianza: r.confianza, palabras: r.palabras };
+      const deseado = s.retenido + adelanto;            // lo que se guarda en la memoria de retrasos
+      if (adelanto > 0.5) ui.paso(2, `¡La encontré! Atrasando el relato ${fmt(adelanto)} s…`, [.95, .99]);
+      rep.silenciar(false);
+      const faltante = await mover(s, -adelanto, { reanudar: true });
+      const dato = Memoria.guardar(s.clave, deseado, mem ? 0.4 : 1);
+      ui.memoria(dato);
+
+      const palabras = r.palabras.slice(0, 6).join(", ");
+      const detalle = `<br><small>Palabras que coincidieron: ${esc(palabras)} · confianza ${r.confianza}</small>`;
+      if (faltante > 0.5) {
+        ui.fin(true, `El relato va <strong>${fmt(faltante)} s atrasado</strong> respecto de tu tele y no se puede adelantar. Si podés, <strong>pausá la tele ${Math.round(faltante)} segundos</strong> y después ajustá con los botones.` + detalle, true);
+      } else {
+        ui.fin(true, `¡Sincronizado! El relato iba <strong>${fmt(deseado)} s ${deseado >= 0 ? "adelantado" : "atrasado"}</strong> respecto de tu tele. Ya podés <strong>silenciar la tele</strong>.` + detalle);
+      }
+    } catch (e) {
+      rep.silenciar(false);
+      if (String(e.message) === "cancelado") { if (sesion === s) ui.fin(false, "Sincronización cancelada."); }
+      else {
+        console.error(e);
+        ui.fin(false, e && e.name === "NotAllowedError" ? "No hay permiso para usar el micrófono. Habilitalo en el navegador y probá de nuevo." : "Algo falló: " + esc(e.message || e));
+      }
+    } finally {
+      grabando = false;
+      grabador.detener();
+      mantenerPantalla("sincronizar", false);
+      s.cancelar = null;
+    }
+  }
+
+  // ======================= Método clásico (YouTube y radios que no dejan leer su audio) =======================
+  async function sincronizarClasico(ui) {
+    const s = sesion;
     if (!s) return;
+    if (ui.pasos) ui.pasos(null);
     const cancelar = { cancelado: false };
     s.cancelar = cancelar;
     const chequear = () => { if (cancelar.cancelado) throw new Error("cancelado"); };
@@ -513,9 +831,10 @@
       if (r.confianza !== "alta") {
         await ui.esperarContinuar(3, "Todavía no encontré la jugada. <strong>Volvé a subir el volumen de la tele</strong>: seguramente el relato va adelantado y la tele todavía no llegó.", "Ya subí la tele");
         chequear();
-        for (let i = 0; i < 6 && r.confianza !== "alta"; i++) {
-          ui.paso(3, `Escuchando la tele y comparando… (${(i + 1) * 10} s)`);
-          const t = await grabador.grabar(10, p => ui.progreso((i + p) / 6), cancelar);
+        // De a 20 s: con pedazos más cortos Whisper entiende peor y ubica mal las palabras
+        for (let i = 0; i < 3 && r.confianza !== "alta"; i++) {
+          ui.paso(3, `Escuchando la tele y comparando… (${(i + 1) * 20} s)`);
+          const t = await grabador.grabar(20, p => ui.progreso((i + p) / 3), cancelar);
           const rt = await ia.transcribir(t.audio);
           chequear();
           ui.texto("tele", rt.texto, true);
@@ -591,5 +910,6 @@
   function fmt(n) { return (Math.round(Math.abs(n) * 10) / 10).toLocaleString("es-AR"); }
   function esc(t) { return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
-  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria };
+  // _diag: solo para revisar cosas desde la consola del navegador (no manda nada a ningún lado)
+  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria, _diag: { sesion: () => sesion, ia, grabador } };
 })();

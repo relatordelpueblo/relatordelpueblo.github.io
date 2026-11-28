@@ -459,7 +459,7 @@
       <div class="acerca">
         <p>Relator del Pueblo es un proyecto personal, hecho por una sola persona con la ayuda de Claude Code, una herramienta de inteligencia artificial.</p>
         <p>Es libre, gratuito y de código abierto: cualquiera puede usarlo, revisarlo y mejorarlo.</p>
-        <p>No usa servidores propios ni pide cuentas. Todo pasa en tu teléfono o computadora: el micrófono se usa solo mientras sincronizás, lo que escucha se procesa ahí mismo y se descarta, nunca se guarda ni se envía a ningún lado. Tus preferencias quedan guardadas solo en tu dispositivo.</p>
+        <p>No usa servidores propios ni pide cuentas. Todo pasa en tu teléfono o computadora: el micrófono se usa solo mientras sincronizás, lo que escucha se procesa ahí mismo y se descarta, nunca se guarda ni se envía a ningún lado. Mientras escuchás una radio, la app recuerda sus últimos dos minutos y medio para encontrar la jugada al sincronizar; quedan solo en la memoria del dispositivo y se borran al cerrarla. Tus preferencias quedan guardadas solo en tu dispositivo.</p>
         <p>La inteligencia artificial viene incluida en la app: la primera vez que sincronizás se descarga desde acá mismo (unos 100 MB, conviene usar wifi) y queda guardada en tu dispositivo. Los relatos llegan directo desde cada radio o desde YouTube. La app no está afiliada a ningún club, radio ni canal de televisión.</p>
       </div></details>`;
   // Al abrir el pie, la pantalla se desliza sola hasta mostrar el texto entero
@@ -956,9 +956,14 @@
     b.style.width = (avance * 100).toFixed(2) + "%";   // se llena de corrido, como una barra de progreso
   }
   const subirA = x => { avance = Math.max(avance, Math.min(1, x)); pintarBarra(); };
-  function definirTramo(n, texto) {
+  function definirTramo(n, texto, propio) {
     clearInterval(goteo); goteo = null;
-    if (n === 1) tramo = [0, .35];
+    if (propio) {   // el método directo dice él mismo qué parte de la barra le toca a cada etapa
+      tramo = [propio[0], propio[1]];
+      subirA(propio[0]);
+      if (propio[2]) goteo = setInterval(() => subirA(avance + (tramo[1] - avance) * .04), 300);
+    }
+    else if (n === 1) tramo = [0, .35];
     else if (n === 2 && /compar/i.test(texto)) {
       tramo = [.70, .85];
       subirA(.70);
@@ -973,7 +978,7 @@
     avance = 0; tramo = [0, 0];
     $("zona").innerHTML = `
       <div class="hoja" id="asistente">
-        <div class="pasos" id="asPasos"><div>1 · Tele</div><div>2 · Relato</div><div>3 · Comparar</div></div>
+        <div class="pasos" id="asPasos">${(etiquetasPasos || ["1 · Tele", "2 · Relato", "3 · Comparar"]).map(t => `<div>${t}</div>`).join("")}</div>
         <div class="msg" id="asMsg"></div>
         <div class="trama" id="asTrama"><div id="asBarra"></div></div>
         <p class="nota" id="asDescarga" hidden></p>
@@ -984,19 +989,21 @@
     $("asContinuar").onclick = () => { $("asContinuar").hidden = true; const r = continuar; continuar = null; if (r) r(); };
     $("asCancelar").onclick = () => { window.RPTSync.cancelar(); const r = continuar; continuar = null; if (r) r(); };
   }
-  let continuar = null, pasoAfiche = -1;
+  let continuar = null, pasoAfiche = -1, etiquetasPasos = null, afichesPasos = null;
   function marcarPaso(n) {
     $("asPasos").querySelectorAll("div").forEach((d, i) => { d.className = i + 1 < n ? "ok" : i + 1 === n ? "act" : ""; });
-    hincha(AFICHE_PASO[n] || "OÍDO");
+    hincha((afichesPasos || AFICHE_PASO)[n] || "OÍDO");
   }
 
   // Lo que el asistente de sync.js le va contando a la pantalla
   const ui = {
-    paso(n, texto) {
+    // Nombres de las etapas que se muestran arriba (null = las del método clásico)
+    pasos(lista, afiches) { etiquetasPasos = lista; afichesPasos = afiches || null; },
+    paso(n, texto, propio) {
       zonaAsistente(); marcarPaso(n);
       $("asMsg").textContent = texto;
       $("asContinuar").hidden = true; $("asCancelar").hidden = false;
-      definirTramo(n, texto);
+      definirTramo(n, texto, propio);
       pintarBarra();
     },
     progreso(p) { subirA(tramo[0] + p * (tramo[1] - tramo[0])); },   // de a una pelotita entera

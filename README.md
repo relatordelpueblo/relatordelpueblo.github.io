@@ -3,29 +3,32 @@
 Mirá el partido en la tele y escuchá **el relato que vos quieras** (radio partidaria,
 periodista, canal de YouTube) **sincronizado con la imagen**.
 
-Una IA escucha unos segundos de la tele y del relato elegido, reconoce las mismas
-jugadas (por los nombres de los jugadores y lo que dicen los relatores) y ajusta el
+Una IA escucha unos segundos de la tele, busca esa misma jugada en el relato elegido
+(por los nombres de los jugadores y lo que dicen los relatores) y ajusta el
 retraso para que el "¡GOOOL!" llegue justo con la imagen.
 
 - **Gratis y libre** (licencia GPL-3.0). Cualquiera puede usarla, copiarla y mejorarla.
 - **Sin servidores.** La IA (Whisper) corre dentro del navegador de cada usuario.
-  Nada se graba ni se envía a ningún lado.
+  Nada se graba ni se envía a ningún lado (los últimos minutos de la radio quedan solo en la
+  memoria del dispositivo mientras la escuchás).
 - **Recuerda los retrasos** de cada relato en cada dispositivo, así cada vez hay que ajustar menos.
 
 ## Cómo se usa
 
 1. Elegí tu equipo y el relato que querés escuchar.
 2. Indicá cómo ves el partido (cable, satelital, streaming…).
-3. Tocá **SINCRONIZAR** y seguí los 3 pasos:
-   1. La app escucha la tele unos segundos.
-   2. Silenciás la tele y la app escucha el relato por el parlante.
-   3. Si hace falta, volvés a subir la tele mientras la IA busca la jugada.
+3. Poné play al relato y, con la tele con volumen, tocá **SINCRONIZAR**.
+   - **Radios:** no hay que hacer nada más. Mientras la radio suena, la app recuerda sus últimos
+     dos minutos y medio (leídos directo de internet, limpios). Al sincronizar, la radio se calla
+     sola, el micrófono escucha la tele unos 20 segundos y la IA busca esa jugada en lo que guardó.
+   - **YouTube** (no deja leer su audio): la app te guía en 3 pasos (escuchar la tele, silenciarla
+     para escuchar el relato por el parlante y, si hace falta, volver a subirla).
 4. Silenciá la tele y disfrutá. Si queda un poquito corrido, usá las teclas ◀◀ / ▶▶ que aparecen
    después de sincronizar (medio segundo por toque).
 
-**Importante:** durante la sincronización no uses auriculares (la app tiene que escuchar el relato
-por el parlante). Si el relato va *atrasado* respecto de la tele (pasa con algunos streamers que
-relatan mirando la tele), la app te va a pedir que pauses la tele unos segundos.
+**Importante:** durante la sincronización no uses auriculares. Si el relato va *atrasado* respecto
+de la tele (pasa con algunos streamers que relatan mirando la tele), la app te va a pedir que pauses
+la tele unos segundos.
 
 ## Archivos
 

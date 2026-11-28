@@ -101,17 +101,31 @@ self.onmessage = async (ev) => {
     if (m.tipo === "transcribir") {
       const t = await cargar();
       let salida, precision = "palabra";
+      // Hasta 30 s se transcribe de una sola vez: si se lo trocea, Whisper devuelve mal el momento de
+      // cada palabra en los audios cortos (por ejemplo, todas en el segundo 27,9).
+      const trocear = m.audio.length > 30 * 16000 ? { chunk_length_s: 30, stride_length_s: 5 } : {};
+      // Si no entiende el audio (música, ruido) Whisper puede quedarse repitiendo la misma frase y tardar
+      // muchísimo: se limita cuánto puede escribir y se le prohíbe repetir grupos de 4 palabras.
+      trocear.no_repeat_ngram_size = 4;
+      if (m.audio.length <= 30 * 16000) trocear.max_new_tokens = Math.min(220, Math.ceil(m.audio.length / 16000 * 7) + 12);
+      const dur = m.audio.length / 16000;
       try {
         salida = await t(m.audio, {
           language: "spanish", task: "transcribe",
-          return_timestamps: "word", chunk_length_s: 30, stride_length_s: 5
+          return_timestamps: "word", ...trocear
         });
+        // En audios cortos Whisper a veces ubica las palabras fuera del audio o todas en el mismo
+        // instante: si pasa eso, se descartan esos tiempos y se usan los de cada frase.
+        const ini = (salida.chunks || []).map(c => c.timestamp && c.timestamp[0]).filter(x => x != null);
+        const fuera = ini.some(x => x > dur + 0.5);
+        const pegadas = ini.length >= 4 && new Set(ini.map(x => x.toFixed(1))).size <= Math.ceil(ini.length / 4);
+        if (fuera || pegadas) throw new Error("tiempos por palabra inválidos");
       } catch (e) {
         // Si fallan los tiempos por palabra, usamos tiempos por frase (menos precisos).
         precision = "frase";
         salida = await t(m.audio, {
           language: "spanish", task: "transcribe",
-          return_timestamps: true, chunk_length_s: 30, stride_length_s: 5
+          return_timestamps: true, ...trocear
         });
       }
       let chunks = salida.chunks || [];
