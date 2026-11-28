@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relator del Pueblo Prueba IA</title>
+<style>
+  body { background: #0d1117; color: #e8edf2; font-family: system-ui, sans-serif; padding: 16px; max-width: 800px; margin: auto; }
+  pre { background: #161b22; padding: 12px; border-radius: 10px; white-space: pre-wrap; font-size: 13px; }
+  button { padding: 10px 16px; border-radius: 10px; border: 0; background: #3ddc84; font-weight: 700; cursor: pointer; }
+  input { background: #161b22; color: #e8edf2; border: 1px solid #2b3440; border-radius: 8px; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>Prueba de la IA (sin micrófono)</h1>
+<p>Compara dos grabaciones: <code>pruebas/tv.wav</code> y <code>pruebas/relato.wav</code>.
+  Sirve para que cualquiera pueda probar mejoras del motor con audios de partidos reales.</p>
+<p>Desfase esperado (opcional): <input id="esperado" value="-7.3" size="6"> s
+  <button id="ir">Probar</button></p>
+<pre id="log">Listo.</pre>
+<script src="motor.js"></script>
+<script>
+const log = (t) => { document.getElementById("log").textContent += "\n" + t; };
+async function cargarWav(url) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const ctx = new OfflineAudioContext(1, 16000, 16000);
+  const audio = await ctx.decodeAudioData(buf);
+  const off = new OfflineAudioContext(1, Math.ceil(audio.duration * 16000), 16000);
+  const s = off.createBufferSource(); s.buffer = audio; s.connect(off.destination); s.start();
+  return (await off.startRendering()).getChannelData(0).slice(0);
+}
+document.getElementById("ir").onclick = async () => {
+  document.getElementById("log").textContent = "Cargando la IA…";
+  const w = new Worker("ia-worker.js", { type: "module" });
+  let n = 0; const pend = new Map();
+  const listo = new Promise((res, rej) => {
+    w.onmessage = (e) => {
+      const m = e.data;
+      if (m.tipo === "lista") res();
+      if (m.tipo === "resultado") pend.get(m.id)(m);
+      if (m.tipo === "error") { log("ERROR: " + m.mensaje); rej(new Error(m.mensaje)); }
+    };
+  });
+  w.postMessage({ tipo: "cargar" });
+  const transcribir = (a) => new Promise(r => { const id = ++n; pend.set(id, r); w.postMessage({ tipo: "transcribir", id, audio: a }, [a.buffer]); });
+  const [tv, rel] = await Promise.all([cargarWav("pruebas/tv.wav"), cargarWav("pruebas/relato.wav")]);
+  await listo; log("IA lista.");
+  let t = performance.now();
+  const rt = await transcribir(tv); log(`Tele (${((performance.now() - t) / 1000).toFixed(1)} s, ${rt.precision}): ${rt.texto}`);
+  t = performance.now();
+  const rr = await transcribir(rel); log(`Relato (${((performance.now() - t) / 1000).toFixed(1)} s, ${rr.precision}): ${rr.texto}`);
+  const r = RPTMotor.estimar(RPTMotor.tokenizar(rt.chunks, 0), RPTMotor.tokenizar(rr.chunks, 0));
+  log("\nRESULTADO: " + JSON.stringify({ ...r, X: r.X && +r.X.toFixed(2) }, null, 1));
+  const esp = Number(document.getElementById("esperado").value);
+  if (r.X != null && isFinite(esp)) log(`Error vs esperado: ${(r.X - esp).toFixed(2)} s`);
+  window.__resultado = { X: r.X, confianza: r.confianza, esperado: esp };
+};
+</script>
+</body>
+</html>

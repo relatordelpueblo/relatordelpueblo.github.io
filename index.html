@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Relator del Pueblo</title>
+<meta name="description" content="Juega el amor de tu vida. El relato lo elegís vos, sincronizado con la imagen.">
+<meta name="theme-color" content="#2a5434">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<!-- Las tipografías vienen incluidas en la app (carpeta fuentes/): así nadie le avisa a Google cada vez que alguien la abre -->
+<link href="fuentes.css" rel="stylesheet">
+<style>
+  :root {
+    --c1: #2f5d3a; --c2: #2a5434; --cal: #f2f4ee; --cal-s: rgba(242,244,238,.5);
+    --papel: #f4efe3; --tinta: #1d1d1b; --dial: #efe5cf; --marron: #5a3e2b; --naranja: #c8682d;
+    --tA: #1d1d1b; --tB: #c8682d; --tS: #c8682d;
+    --chica: "DotGothic16", "Courier Prime", monospace;  /* tipografía de los textos chicos */
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; color: var(--cal); font-family: "Barlow", system-ui, sans-serif;
+    background: repeating-linear-gradient(180deg, var(--c1) 0 70px, var(--c2) 70px 140px);
+    -webkit-font-smoothing: antialiased;
+  }
+  html, body { overflow: hidden; height: 100%; }
+  /* columna de la app: banner fijo arriba y cuadros debajo */
+  .app { position: relative; max-width: 460px; margin: 0 auto; height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 36px 18px 0; }
+  .app::before { content: ""; position: absolute; inset: 8px; border: 2px solid var(--cal-s); border-radius: 18px; pointer-events: none; z-index: 2; }
+  .banner { flex: none; position: relative; z-index: 3; padding-bottom: 4px; }
+  /* los cuadros se deslizan de costado; no se puede arrastrar ni scrollear hacia el siguiente */
+  .visor { flex: 1; min-height: 0; overflow: hidden; overflow: clip; margin: 0 -18px; touch-action: pan-y; }
+  .pista { display: flex; width: 100%; height: 100%; }
+  .pantalla { width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none;
+    display: flex; flex-direction: column; }
+  .pantalla::-webkit-scrollbar { display: none; }
+  .cancha { position: relative; padding: 4px 18px 30px; width: 100%; }
+  /* solo en la bienvenida: el dibujo separado del dial y centrado en vertical */
+  #p1 .cancha { padding-top: 6px; }
+  #p1::before { content: ""; flex: 1 1 0; max-height: 28px; }   /* aire arriba del dibujo, con tope */
+  #p1::after { content: ""; flex: 3 1 0; }                       /* el resto del espacio queda abajo */
+  .cancha > * { position: relative; }
+  [hidden] { display: none !important; }
+  button { font: inherit; }
+
+  /* ---------- Logo ---------- */
+  .logo { display: flex; justify-content: center; }
+  .logo svg { width: 60px; height: auto; display: block; }
+  .logo-btn { display: block; margin: 0 auto; background: none; border: 0; padding: 0; cursor: pointer; border-radius: 8px; }
+  .logo-btn:focus-visible { outline: 2px solid var(--cal); outline-offset: 4px; }
+  .logo-btn:active svg { transform: scale(.94); }
+  .consigna-dial { font-family: var(--chica); font-size: 12px; text-align: center; opacity: .85; margin: 8px 0 -6px; }
+  .barra { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  .barra .logo svg { width: 36px; }
+  .volver { justify-self: start; background: none; border: 0; color: var(--cal); cursor: pointer; padding: 6px 0; font-family: var(--chica); font-size: 14px; }
+  .consigna { font-family: var(--chica); font-size: 13px; opacity: .8; margin: -4px 0 10px; }
+  /* cabecera del relato elegido */
+  .elegido { margin-top: 18px; }
+  .elegido .club { font-family: var(--chica); font-size: 12px; opacity: .85; display: flex; align-items: center; gap: 6px; }
+  .elegido .club .bandera { width: 24px; height: 16px; }
+  .elegido .num { font-family: "Barlow Condensed"; font-weight: 800; font-size: 34px; line-height: 1.05; text-transform: uppercase; color: var(--tA);
+    -webkit-text-stroke: 1.4px var(--tS); paint-order: stroke fill; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 4px 2px 0; margin-top: 4px; }
+  .elegido .linea2 { display: flex; gap: 8px; align-items: baseline; font-family: var(--chica); font-size: 12px; margin-top: 2px; }
+  .elegido .medio { font-weight: 700; color: #ffb15e; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+  /* el hincha chico abajo, que crece un poco al festejar */
+  /* lo que se despliega debajo del relato elegido */
+  .detalle { margin: 24px 0 18px; }
+  /* que los márgenes de adentro cuenten igual durante y después de desplegarse (si no, salta al final) */
+  .equipo, .detalle, .bajada { display: flow-root; }
+  .detalle .reproductor { margin-top: 6px; }
+  /* el hincha: grande en la bienvenida; al elegir equipo se achica (y crece un poco al festejar) */
+  #hinchaChico { position: relative; transition: margin .5s ease-in-out; }
+  #hinchaChico svg.saliente { position: absolute; inset: 0; transition: opacity .5s ease-in-out; pointer-events: none; }
+  #hinchaChico svg.entrante { animation: fundirEntrada .5s ease-in-out; }
+  @keyframes fundirEntrada { from { opacity: 0; } to { opacity: 1; } }
+  #hinchaChico svg { overflow: hidden; }   /* el dibujo no se sale de su lugar ni se mete sobre los botones */
+  #hinchaChico.chico { margin: 22px 70px 0; }
+  #hinchaChico.chico.festejo { margin: 10px 20px 0; }
+
+  /* ---------- Dial Spika ---------- */
+  .dial { margin-top: 14px; background: var(--dial); color: var(--tinta); border: 6px solid var(--marron); border-radius: 6px; padding: 7px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  .dial-fila { display: flex; gap: 6px; }
+  .ventana { position: relative; flex: 1; min-width: 0; border: 1px solid rgba(43,33,25,.35); background: #f5ecd8; }
+  .cinta { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 0 calc(50% - 21px); }
+  .cinta::-webkit-scrollbar { display: none; }
+  .est { flex: 0 0 42px; scroll-snap-align: center; display: flex; flex-direction: column; align-items: center; background: none; border: 0; padding: 3px 0 6px; cursor: pointer; color: var(--tinta); }
+  .est .f { font-family: var(--chica); font-size: 9px; border-bottom: 1px solid var(--tinta); width: 100%; text-align: center; padding-bottom: 2px; margin-bottom: 5px; }
+  .est svg { width: 30px; display: block; transition: transform .2s; }
+  .est.sint svg { transform: scale(1.14); }
+  .est.off svg { opacity: .72; }
+  .aguja { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--naranja); transform: translateX(-1px); pointer-events: none; }
+  .ventana::before, .ventana::after { content: ""; position: absolute; top: 0; bottom: 0; width: 22px; z-index: 1; pointer-events: none; }
+  .ventana::before { left: 0; background: linear-gradient(90deg, #f5ecd8, rgba(245,236,216,0)); }
+  .ventana::after { right: 0; background: linear-gradient(-90deg, #f5ecd8, rgba(245,236,216,0)); }
+  .buscar { flex: 0 0 36px; background: #b9ab8f; border: 2px solid var(--tinta); border-radius: 3px; cursor: pointer; display: grid; place-items: center; box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); color: var(--tinta); }
+  .buscar svg { width: 17px; height: 17px; }
+  .dial-pie { display: flex; justify-content: space-between; font-family: var(--chica); font-size: 11px; margin-top: 5px; padding: 0 2px; }
+  .dial-pie b { color: var(--naranja); }
+  .busq { margin-top: 6px; }
+  .busq input { width: 100%; background: #fffaf0; border: 2px solid var(--tinta); color: var(--tinta); font-family: var(--chica); font-size: 16px; padding: 7px 9px; outline: none; border-radius: 0; }
+  .busq ul { list-style: none; margin: 0; padding: 0; border: 2px solid var(--tinta); border-top: 0; background: #fffaf0; max-height: 190px; overflow-y: auto; }
+  .busq li { font-family: var(--chica); font-size: 14px; padding: 8px 9px; cursor: pointer; display: flex; justify-content: space-between; }
+  .busq li:hover, .busq li:first-child { background: var(--tinta); color: var(--dial); }
+  .busq li small { opacity: .7; }
+
+  /* ---------- Afiche sobre el césped ---------- */
+  .afiche { margin: 12px -4px 0; }
+  .afiche svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .afiche.chico { margin: 8px 50px 0; }
+  .bajada { text-align: center; margin-top: 16px; }
+  .bajada .t { font-family: "Barlow Condensed"; font-weight: 800; font-size: 26px; line-height: 1.05; text-transform: uppercase; text-shadow: 2px 2px 0 #4a86bf; }
+  .bajada .s { font-size: 14px; opacity: .8; margin-top: 6px; }
+
+  /* ---------- Equipo elegido ---------- */
+  .titulo { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 0 10px; }
+  .titulo h2 { margin: 0; font-family: "Barlow Condensed"; font-weight: 800; font-size: 30px; text-transform: uppercase; line-height: 1; color: var(--cal); text-shadow: 3px 2px 0 #000; display: flex; align-items: center; gap: 8px; }
+  .titulo .bandera { width: 36px; height: 24px; flex: 0 0 36px; margin-top: 2px; filter: drop-shadow(2px 2px 0 rgba(0,0,0,.45)); }
+  .titulo small { font-family: var(--chica); font-size: 11px; opacity: .8; }
+  .vacio { font-size: 14px; opacity: .85; margin: 4px 0 8px; line-height: 1.4; }
+
+  /* Lista de relatos: nombre de afiche + escala de dial continua */
+  .fmix { display: grid; position: relative; }
+  .fmix::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px;
+    background: repeating-linear-gradient(180deg, var(--cal-s) 0 2px, transparent 2px 8px) left / 9px 100% no-repeat,
+                linear-gradient(var(--cal-s), var(--cal-s)) 12px 0 / 2px 100% no-repeat; }
+  .mfila { display: grid; grid-template-columns: 26px 1fr; align-items: center; cursor: pointer; min-height: 58px; }
+  .mfila .cont { min-width: 0; padding: 8px 0; }
+  .mfila .num { display: block; font-family: "Barlow Condensed"; font-weight: 800; font-size: 26px; line-height: 1;
+    text-transform: uppercase; color: transparent; -webkit-text-stroke: 1px var(--cal); opacity: .75;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px 2px 4px; margin-left: -4px; }
+  .mfila .linea2 { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; font-size: 12.5px; flex-wrap: wrap; }
+  .mfila .relator { font-family: var(--chica); font-size: 12px; opacity: .8; }
+  .mfila .medio { font-family: var(--chica); font-weight: 700; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; opacity: .75; }
+  .mfila .quitar { background: none; border: 0; color: var(--cal); opacity: .6; font-size: 11px; text-decoration: underline; cursor: pointer; padding: 0; }
+  .mfila:hover .num { opacity: 1; }
+  .mfila.sel .num { color: var(--tA); opacity: 1; -webkit-text-stroke: 1.4px var(--tS); paint-order: stroke fill; }
+  /* clubes que llevan el nombre del programa en blanco con borde de su color (por ahora River) */
+  .nombre-blanco .mfila.sel .num, .nombre-blanco .elegido .num { color: #ffffff; -webkit-text-stroke: 1.6px var(--tA); }
+  .mfila.sel .medio { color: #ffb15e; opacity: 1; }
+  .mfila.sel .relator { opacity: .95; }
+  .aguja-rel { position: absolute; left: 0; width: 16px; height: 3.5px; margin-top: -1.75px; top: 0; z-index: 1; pointer-events: none; opacity: 0;
+    background: var(--tA); box-shadow: 0 0 0 .8px var(--tS); transition: top .55s cubic-bezier(.3, 1.35, .5, 1), opacity .2s; }
+
+  .agregar-btn { margin-top: 10px; width: 100%; background: none; border: 2px dashed var(--cal-s); color: var(--cal); padding: 10px; cursor: pointer; font-family: "Barlow Condensed"; font-weight: 600; font-size: 16px; letter-spacing: .5px; opacity: .85; }
+  .agregar-btn:hover { opacity: 1; }
+
+  /* ---------- Hojas de papel (formularios y asistente) ---------- */
+  .hoja { margin-top: 16px; background: var(--papel); color: var(--tinta); padding: 14px; box-shadow: 0 5px 0 rgba(0,0,0,.18); }
+  .hoja label { display: grid; gap: 4px; font-family: var(--chica); font-weight: 700; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 10px; }
+  .hoja input { font-family: "Barlow"; font-size: 16px; padding: 9px 10px; border: 2px solid var(--tinta); background: #fffaf0; color: var(--tinta); border-radius: 0; text-transform: none; letter-spacing: 0; }
+  .hoja .msg { font-family: "Barlow Condensed"; font-weight: 800; font-size: 24px; text-transform: uppercase; line-height: 1.05; }
+  .hoja .msg strong { color: var(--tA); }
+  .hoja .det { font-size: 14px; margin-top: 6px; color: #4f4a41; line-height: 1.4; }
+  .hoja .nota { font-size: 13px; color: #6d6553; margin: 8px 0 0; }
+  .hoja .aviso { font-size: 13px; color: #9a5a00; margin: 8px 0 0; }
+  .botones { display: flex; gap: 8px; margin-top: 12px; }
+  .botones button { flex: 1; font-family: "Barlow Condensed"; font-weight: 700; font-size: 16px; padding: 10px; border: 2px solid var(--tinta); background: none; cursor: pointer; color: var(--tinta); }
+  .botones .pri { background: var(--tinta); color: var(--papel); }
+  .pasos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 12px; }
+  .pasos div { font-family: "Barlow Condensed"; font-weight: 700; font-size: 13px; text-transform: uppercase; text-align: center; padding: 5px 2px; border: 2px solid var(--tinta); color: #6d6553; }
+  .pasos .ok { background: var(--tinta); color: var(--papel); }
+  .pasos .act { background: var(--tA); color: var(--papel); border-color: var(--tA); box-shadow: 3px 2px 0 var(--tS); }
+  /* barra de carga: una fila de pelotitas blancas y negras que se va completando, sin recuadro */
+  :root { --pelota: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2040%2040'%3E%3Cdefs%3E%3CclipPath%20id%3D'b'%3E%3Ccircle%20cx%3D'20'%20cy%3D'20'%20r%3D'18'%2F%3E%3C%2FclipPath%3E%3CradialGradient%20id%3D's'%20cx%3D'14'%20cy%3D'12'%20r%3D'30'%20gradientUnits%3D'userSpaceOnUse'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23fff'%20stop-opacity%3D'.35'%2F%3E%3Cstop%20offset%3D'.5'%20stop-color%3D'%23fff'%20stop-opacity%3D'0'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23000'%20stop-opacity%3D'.35'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Ccircle%20cx%3D'20'%20cy%3D'20'%20r%3D'18'%20fill%3D'%23ddd'%2F%3E%3Cg%20clip-path%3D'url(%23b)'%3E%3Cpolygon%20points%3D'20.12%2C31.16%2020.40%2C24.67%2027.08%2C21.98%2030.92%2C26.80%2026.62%2C32.48'%20fill%3D'rgb(12%2C12%2C12)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'29.94%2C6.74%2032.76%2C12.58%2028.00%2C14.87%2022.25%2C10.44%2023.44%2C5.42'%20fill%3D'rgb(24%2C24%2C24)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'8.31%2C28.80%2014.07%2C33.22%2014.52%2C36.61%209.04%2C34.28%205.20%2C29.45'%20fill%3D'rgb(12%2C12%2C12)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'8.18%2C6.43%2012.93%2C4.14%2018.98%2C2.08%2017.96%2C3.09%2011.28%2C5.78'%20fill%3D'rgb(31%2C31%2C31)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'36.60%2C17.40%2037.62%2C16.39%2037.33%2C22.87%2036.13%2C27.90%2035.68%2C24.51'%20fill%3D'rgb(10%2C10%2C10)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'14.65%2C20.25%208.60%2C22.31%205.78%2C16.48%2010.08%2C10.80%2015.57%2C13.14'%20fill%3D'rgb(33%2C33%2C33)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'30.92%2C26.80%2035.68%2C24.51%2036.13%2C27.90%2031.82%2C33.57%2027.07%2C35.86%2026.62%2C32.48'%20fill%3D'rgb(185%2C185%2C185)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'29.94%2C6.74%2030.96%2C5.72%2034.80%2C10.55%2037.62%2C16.39%2036.60%2C17.40%2032.76%2C12.58'%20fill%3D'rgb(185%2C185%2C185)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'20.12%2C31.16%2014.07%2C33.22%208.31%2C28.80%208.60%2C22.31%2014.65%2C20.25%2020.40%2C24.67'%20fill%3D'rgb(216%2C216%2C216)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'22.25%2C10.44%2015.57%2C13.14%2010.08%2C10.80%2011.28%2C5.78%2017.96%2C3.09%2023.44%2C5.42'%20fill%3D'rgb(250%2C250%2C250)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'26.62%2C32.48%2027.07%2C35.86%2021.02%2C37.92%2014.52%2C36.61%2014.07%2C33.22%2020.12%2C31.16'%20fill%3D'rgb(185%2C185%2C185)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'17.96%2C3.09%2018.98%2C2.08%2025.48%2C3.39%2030.96%2C5.72%2029.94%2C6.74%2023.44%2C5.42'%20fill%3D'rgb(221%2C221%2C221)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'2.38%2C23.61%202.67%2C17.13%205.78%2C16.48%208.60%2C22.31%208.31%2C28.80%205.20%2C29.45'%20fill%3D'rgb(229%2C229%2C229)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'11.28%2C5.78%2010.08%2C10.80%205.78%2C16.48%202.67%2C17.13%203.87%2C12.10%208.18%2C6.43'%20fill%3D'rgb(250%2C250%2C250)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'35.68%2C24.51%2030.92%2C26.80%2027.08%2C21.98%2028.00%2C14.87%2032.76%2C12.58%2036.60%2C17.40'%20fill%3D'rgb(187%2C187%2C187)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Cpolygon%20points%3D'22.25%2C10.44%2028.00%2C14.87%2027.08%2C21.98%2020.40%2C24.67%2014.65%2C20.25%2015.57%2C13.14'%20fill%3D'rgb(229%2C229%2C229)'%20stroke%3D'%232b2b2b'%20stroke-width%3D'.55'%20stroke-linejoin%3D'round'%2F%3E%3Ccircle%20cx%3D'20'%20cy%3D'20'%20r%3D'18'%20fill%3D'url(%23s)'%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D'20'%20cy%3D'20'%20r%3D'18'%20fill%3D'none'%20stroke%3D'%231b1b1b'%20stroke-width%3D'.9'%2F%3E%3C%2Fsvg%3E"); }
+  .trama {
+    height: 18px; margin-top: 12px; position: relative; overflow: hidden; }
+  .trama::before { content: ""; position: absolute; inset: 0; background: var(--pelota) 0 50% / 21px 18px repeat-x; opacity: .18; }
+  .trama div { position: absolute; inset: 0 auto 0 0; width: 0; transition: width .35s linear; background: var(--pelota) 0 50% / 21px 18px repeat-x; }
+  .escucha { font-family: var(--chica); font-size: 12px; margin-top: 10px; color: #6d6553; line-height: 1.4; }
+  .escucha b { color: var(--tinta); }
+
+  /* ---------- Reproductor ---------- */
+  .reproductor { margin-top: 16px; background: #000; border: 4px solid #141414; box-shadow: 4px 4px 0 rgba(0,0,0,.3); }
+  .reproductor iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; }
+  .reproductor audio { display: none; }
+  /* radio: una Spika chica, con el mismo marco que el dial */
+  .reproductor.radio { background: var(--dial); color: var(--tinta); border: 6px solid var(--marron); border-radius: 6px; padding: 7px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  .radio-fila { display: flex; align-items: center; gap: 10px; }
+  .tecla { flex: 0 0 44px; height: 44px; background: #b9ab8f; border: 2px solid var(--tinta); border-radius: 3px; cursor: pointer; display: grid; place-items: center; box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); color: var(--tinta); padding: 0; }
+  .tecla svg { width: 20px; height: 20px; }
+  .reproductor[data-estado="vivo"] .tecla, .reproductor[data-estado="carga"] .tecla { background: var(--papel); box-shadow: inset 0 3px 0 rgba(0,0,0,.18); }
+  .radio-visor { flex: 1; min-width: 0; font-family: var(--chica); }
+  .reproductor .prog { font-family: var(--chica); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0 2px 7px; padding-bottom: 5px; border-bottom: 1px dashed rgba(90, 62, 43, .35); }
+  .reproductor .prog b { font-family: "Barlow Condensed"; font-weight: 800; font-size: 15px; text-transform: uppercase; letter-spacing: .5px; }
+  .radio-visor .estado { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+  .radio-visor .frec { font-size: 11px; color: var(--naranja); margin-top: 3px; padding-left: 16px; }
+  .led { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #8d8370; box-shadow: inset 0 1px 1px rgba(0,0,0,.35); }
+  .reproductor[data-estado="vivo"] .led { background: #d8301f; box-shadow: 0 0 6px #ff5a3c; }
+  .reproductor[data-estado="carga"] .led { background: var(--naranja); animation: titila .8s steps(2) infinite; }
+  .reproductor[data-estado="error"] .led { background: #4a4438; }
+  @keyframes titila { 50% { opacity: .25; } }
+  .vumetro { flex: none; display: flex; align-items: flex-end; gap: 3px; height: 26px; padding-right: 4px; }
+  .vumetro i { width: 4px; height: 4px; background: var(--marron); opacity: .35; }
+  .reproductor[data-estado="vivo"] .vumetro i { opacity: 1; animation: vu .9s ease-in-out infinite alternate; }
+  .reproductor[data-estado="vivo"] .vumetro i:nth-child(2) { animation-delay: -.3s; animation-duration: .7s; }
+  .reproductor[data-estado="vivo"] .vumetro i:nth-child(3) { animation-delay: -.6s; animation-duration: 1.1s; }
+  .reproductor[data-estado="vivo"] .vumetro i:nth-child(4) { animation-delay: -.2s; animation-duration: .8s; }
+  .reproductor[data-estado="vivo"] .vumetro i:nth-child(5) { animation-delay: -.5s; animation-duration: 1s; }
+  @keyframes vu { from { height: 4px; } to { height: 24px; } }
+  .reproductor.radio .nota { color: #6d6553; margin: 8px 2px 0; }
+  .reproductor .nota { color: var(--cal); font-size: 13px; margin: 6px 8px; }
+
+  /* ---------- Sincronizar ---------- */
+  .campo { margin-top: 18px; font-family: var(--chica); font-weight: 700; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; opacity: .95; }
+  select.linea { width: 100%; margin-top: 4px; padding: 6px 0; font-family: var(--chica); font-size: 15px; font-weight: 400; color: var(--cal); background: transparent; border: 0; border-bottom: 2px solid var(--cal-s); border-radius: 0; appearance: none; -webkit-appearance: none; cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--cal) 50%), linear-gradient(135deg, var(--cal) 50%, transparent 50%);
+    background-position: calc(100% - 10px) 55%, calc(100% - 5px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+  .chips { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  /* teclas de radio: el mismo estilo que el botón de búsqueda de la Spika */
+  .chip, .sync { background: #b9ab8f; color: var(--tinta); border: 2px solid var(--tinta); border-radius: 3px; box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); cursor: pointer; }
+  .chip { flex: 1; min-width: 0; padding: 9px 6px;
+    font-family: var(--chica); font-size: 14px; text-transform: none; letter-spacing: 0; transition: background .15s; }
+  /* la elegida queda hundida, como una tecla apretada */
+  .chip.sel { background: var(--dial); box-shadow: inset 0 3px 0 rgba(0,0,0,.18); padding: 10px 6px 8px; }
+  .chip:has(.ico) { display: flex; align-items: center; justify-content: center; gap: 7px; }
+  .chip .ico { flex: none; width: 22px; height: 22px; margin: -3px 0; }
+  /* cada canal con un círculo del color exacto de su logo, para reconocerlo de un vistazo */
+  .chip .punto { width: 18px; height: 18px; margin: 0; border-radius: 50%; border: 1.6px solid currentColor; box-sizing: border-box; }
+  .punto.tnt    { background: #ff23ff; }
+  .punto.espn   { background: #fa071d; }
+  .punto.tyc    { background: #081259; }
+  .punto.disney { background: radial-gradient(circle at 0% 100%, rgba(100, 208, 210, .75), transparent 45%),
+                  linear-gradient(180deg, #001d2b 0%, #002535 22%, #003746 44%, #005363 67%, #007481 83%, #00a3ac 94%, #1bb4ba 100%); }
+  .chips.dos { display: grid; grid-template-columns: 1fr 1fr; }
+  .chip small { display: block; font-size: 10px; opacity: .75; margin-top: 2px; letter-spacing: .5px; }
+  .desplegar { animation: desplegar .35s ease-out; transform-origin: top; }
+  @keyframes desplegar { from { opacity: 0; transform: translateY(-8px); max-height: 0; } to { opacity: 1; transform: none; max-height: 200px; } }
+  select.linea option { color: #1d1d1b; font-family: var(--chica); }
+  .sync { margin-top: 20px; width: 100%; padding: 13px;
+    font-family: "Barlow Condensed"; font-weight: 800; font-size: 28px; letter-spacing: 2px; text-transform: uppercase; }
+  .sync:active { background: var(--dial); box-shadow: inset 0 3px 0 rgba(0,0,0,.18); }
+  .sync.chica { font-size: 20px; padding: 10px; margin-top: 14px; }
+  /* ajuste fino: casetera con teclas de rebobinar y adelantar y un contador de cinta */
+  .ajuste { margin-top: 16px; background: var(--dial); color: var(--tinta); border: 6px solid var(--marron); border-radius: 6px; padding: 8px 8px 6px; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  .ajuste .fila { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+  .ajuste .tecla { width: 100%; height: 46px; flex: none; }
+  .ajuste .tecla svg { width: 30px; height: 20px; }
+  .ajuste .tecla:active { background: var(--papel); box-shadow: inset 0 3px 0 rgba(0,0,0,.18); }
+  .contador { font-family: var(--chica); font-size: 17px; background: var(--tinta); color: #f2e3b3; padding: 6px 9px; border-radius: 2px; min-width: 74px; text-align: center; box-shadow: inset 0 2px 3px rgba(0,0,0,.6); letter-spacing: 1px; }
+  .ajuste .rotulos { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; font-family: var(--chica); font-size: 10px; text-align: center; margin-top: 5px; color: var(--marron); }
+  .ajuste .rotulos span:nth-child(2) { min-width: 74px; }
+  .mem { font-family: var(--chica); font-size: 11px; text-align: center; margin-top: 12px; opacity: .85; line-height: 1.4; }
+  .listo { text-align: center; margin-top: 10px; }
+  /* "¡Sincronizado!" pintado con la bandera del equipo (las franjas se ponen desde el código) */
+  .listo .t { display: inline-block; font-family: "Barlow Condensed"; font-weight: 800; font-size: 34px; text-transform: uppercase; line-height: 1; padding: 2px 0;
+    color: transparent; -webkit-background-clip: text; background-clip: text; }
+  .listo .s { font-size: 15px; margin-top: 8px; line-height: 1.45; }
+  .listo .s strong { background: var(--papel); color: var(--tinta); padding: 0 4px; }
+  .listo .s small { display: block; opacity: .75; margin-top: 4px; font-size: 12px; }
+  .listo.mal .t { font-size: 26px; }
+  .pie { font-family: var(--chica); font-size: 10px; text-align: center; margin-top: 26px; letter-spacing: 1px; }
+  .pie a { color: inherit; }
+  /* "Relator del Pueblo" al pie: se toca y despliega de qué se trata la app */
+  .pie summary { list-style: none; cursor: pointer; opacity: .6; display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px; }
+  .pie summary::-webkit-details-marker { display: none; }
+  .pie summary:hover, .pie[open] summary { opacity: .9; }
+  /* una pelotita que gira media vuelta al abrir y cerrar */
+  .pie summary::before { content: ""; width: 13px; height: 13px; background: var(--pelota) center / contain no-repeat; transition: transform .4s ease-out; }
+  .pie[open] summary::before { transform: rotate(180deg); }
+  .pie.cerrando summary::before { transform: rotate(0deg); }   /* la pelotita vuelve a girar mientras se cierra */
+  .pie .acerca { text-align: left; font-size: 12px; letter-spacing: 0; line-height: 1.55; margin: 8px 4px 0; padding: 10px 12px; border: 1.5px solid var(--cal-s); border-radius: 4px; animation: aparecer .35s ease-out; }
+  @keyframes aparecer { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  .pie .acerca p { margin: 0 0 8px; } .pie .acerca p:last-child { margin: 0; opacity: .75; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- banner fijo: logo y dial siempre a la vista -->
+  <header class="banner" id="banner"></header>
+  <!-- debajo, tres cuadros que solo avanzan cuando el usuario elige algo -->
+  <main class="visor">
+    <div class="pista" id="pista">
+      <section class="pantalla" id="p1" aria-label="Relator del Pueblo"><div class="cancha" id="c1"></div></section>
+    </div>
+  </main>
+</div>
+
+<script src="relatos.js"></script>
+<script src="motor.js"></script>
+<script src="sync.js"></script>
+<script>
+(function () {
+  "use strict";
+  // ======================= Datos =======================
+  const EQ = window.RPT_EQUIPOS || [];
+  const POR_COD = {}; EQ.forEach(e => POR_COD[e.corto] = e);
+  const EQUIPOS = EQ.map(e => [e.corto, e.nombre]);
+  const COLORES = {}, FORMA_CLUB = {};
+  EQ.forEach(e => {
+    const es = e.escudo || { tipo: "liso", colores: ["#888888", "#ffffff"] };
+    COLORES[e.corto] = [es.tipo === "franja-h" ? "franja" : es.tipo, es.colores[0], es.colores[1] || "#ffffff"];
+    FORMA_CLUB[e.corto] = e.forma || "clasico";
+  });
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let uid = 0; const nid = p => p + (uid++);
+  const lum = hex => { const h = hex.replace("#", ""); return (0.299 * parseInt(h.slice(0,2),16) + 0.587 * parseInt(h.slice(2,4),16) + 0.114 * parseInt(h.slice(4,6),16)) / 255; };
+
+  // Relatos de un club: los de la lista + los que agregó el usuario + links guardados
+  function relatosDe(cod) {
+    const e = POR_COD[cod];
+    const base = (e.relatos || []).map(r => ({ ...r, key: "p:" + r.nombre, propio: false })); // por nombre: sumar o sacar relatos no corre los links guardados
+    const propios = store.get("rpt.propios." + e.id, []).map((r, i) => ({ ...r, key: "u" + i, propio: true }));
+    return base.concat(propios).map(r => { const g = store.get(`rpt.link.${e.id}.${r.key}`, null); return g ? { ...r, url: g } : r; });
+  }
+  const nombreVisible = r => r.nombre.replace(/\s*\(.*?\)\s*/g, " ").trim();
+  const medioDe = r => { const m = r.nombre.match(/\((.*?)\)/); return m ? m[1] : (r.tipo === "youtube" ? "YouTube" : "Radio"); };
+
+  // El hincha de la pantalla de bienvenida (antes de elegir equipo)
+  const NEUTROS = {
+    bandera: { tinta: ["#74acdf", "#ffffff"], camiseta: ["banderaArg", "#74acdf", "#ffffff"], gorro: ["#74acdf", "#ffffff"] },
+    tiza:    { tinta: ["#f2f4ee", "#74acdf"], camiseta: ["liso", "#f2f4ee", "#f2f4ee"], gorro: ["#f2f4ee", "#74acdf"] },
+    celeste: { tinta: ["#74acdf", "#ffffff"], camiseta: ["liso", "#74acdf", "#ffffff"], gorro: ["#ffffff", "#74acdf"] },
+    sol:     { tinta: ["#ffffff", "#c48a00"], camiseta: ["banderaArg", "#74acdf", "#ffffff"], gorro: ["#74acdf", "#ffffff"] }
+  };
+  const NEUTRO = NEUTROS[new URLSearchParams(location.search).get("neutro")] || NEUTROS.bandera;
+  // ======================= Tintas del club =======================
+  function tintas(cod) {
+    if (!cod) return NEUTRO.tinta;   // sin equipo elegido
+    const [, a, b] = COLORES[cod];
+    const tA = lum(a) > .85 ? (lum(b) > .85 ? "#1d1d1b" : b) : a;
+    let tB = lum(b) > .85 ? (lum(a) > .85 ? "#c8682d" : "#1d1d1b") : b;
+    if (tB === tA) tB = "#c8682d";
+    return [tA, tB];
+  }
+  function sombraLegible(tA, tB, a, b) {
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const dist = (x, y) => { const p = rgb(x), q = rgb(y); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+    const fuerte = lum(tA) > .6 ? "#000000" : "#ffffff";
+    if (lum(a) > .85 || lum(b) > .85) return fuerte;
+    if (dist(tA, tB) < 130) return fuerte;
+    if (dist(tB, "#2f5d3a") < 90) return fuerte;
+    if (lum(tA) < .3 && lum(tB) < .5) return "#ffffff";
+    return tB;
+  }
+  const NOMBRE_BLANCO = ["RIV"];   // nombres de programa en blanco con borde del color del club
+  function aplicarTintas(cod) {
+    document.body.classList.toggle("nombre-blanco", NOMBRE_BLANCO.includes(cod));
+    const r = document.documentElement.style;
+    const [tA, tB] = tintas(cod);
+    r.setProperty("--tA", tA); r.setProperty("--tB", tB);
+    r.setProperty("--tS", cod ? sombraLegible(tA, tB, COLORES[cod][1], COLORES[cod][2]) : tB);
+  }
+
+  // ======================= Dibujos =======================
+  function relleno(tipo, a, b, x, y, w, h) {
+    const R = (xx, yy, ww, hh, c) => `<rect x="${xx}" y="${yy}" width="${ww}" height="${hh}" fill="${c}"/>`;
+    switch (tipo) {
+      case "franja": return R(x, y, w, h, a) + R(x, y + h * .34, w, h * .16, b);
+      case "bastones": { let s = R(x, y, w, h, b); const n = 7, sw = w / n; for (let i = 0; i < n; i += 2) s += R(x + i * sw, y, sw, h, a); return s; }
+      case "banda": return R(x, y, w, h, a) + `<polygon points="${x},${y + h * .05} ${x + w * .2},${y} ${x + w},${y + h * .8} ${x + w},${y + h} ${x + w * .8},${y + h} ${x},${y + h * .24}" fill="${b}"/>`;
+      case "mitad": return R(x, y, w / 2, h, a) + R(x + w / 2, y, w / 2, h, b);
+      case "circulo": return R(x, y, w, h, a) + `<circle cx="${x + w * .64}" cy="${y + h * .4}" r="${Math.min(w, h) * .14}" fill="${b}"/>`;
+      case "banderaArg": return R(x, y, w, h, a) + R(x, y + h * .36, w, h * .24, b) + `<circle cx="${x + w * .5}" cy="${y + h * .48}" r="${Math.min(w, h) * .09}" fill="#e2a50f" stroke="#c48a00" stroke-width="1"/>`;
+      case "v": return R(x, y, w, h, a) + `<polygon points="${x + w * .2},${y} ${x + w * .36},${y} ${x + w * .5},${y + h * .4} ${x + w * .64},${y} ${x + w * .8},${y} ${x + w * .58},${y + h * .6} ${x + w * .42},${y + h * .6}" fill="${b}"/>`;
+      default: return R(x, y, w, h, a);
+    }
+  }
+  const recortar = (path, c) => { const id = nid("c"); return `<clipPath id="${id}"><path d="${path}"/></clipPath><g clip-path="url(#${id})">${c}</g>`; };
+  const rayas = (a, b, x, y, w, h, n) => { let s = ""; for (let i = 0; i < n; i++) s += `<rect x="${x}" y="${y + i * h / n}" width="${w}" height="${h / n + .6}" fill="${i % 2 ? b : a}"/>`; return s; };
+
+  // Siluetas aproximadas de los escudos reales (no se copia el dibujo del escudo)
+  const SILUETAS = {
+    clasico: "M22 2 L41 8 V25 C41 38 31 47 22 51 C13 47 3 38 3 25 V8 Z",
+    recto: "M3 3 H41 V27 C41 39 31 47 22 51 C13 47 3 39 3 27 Z",
+    espanol: "M3 3 H41 V29 C41 42 32 50 22 50 C12 50 3 42 3 29 Z",
+    frances: "M3 3 H41 V31 C41 40 31 43 22 51 C13 43 3 40 3 31 Z",
+    tresPicos: "M3 11 L10 3 L16 9 L22 2 L28 9 L34 3 L41 11 V27 C41 39 31 47 22 51 C13 47 3 39 3 27 Z",
+    redondo: "M9 3 H35 Q41 3 41 9 V27 C41 39 31 47 22 51 C13 47 3 39 3 27 V9 Q3 3 9 3 Z",
+    circulo: "M22 6.5 A19.5 19.5 0 1 1 21.99 6.5 Z",
+    ovalo: "M22 3 A17.5 23.5 0 1 1 21.99 3 Z",
+    cuadrado: "M8 7 H36 Q41 7 41 12 V42 Q41 47 36 47 H8 Q3 47 3 42 V12 Q3 7 8 7 Z",
+    globo: "M22 4 C33 4 41 12 41 23 C41 33 31 40 26 48 H18 C13 40 3 33 3 23 C3 12 11 4 22 4 Z",
+    arco: "M3 13 Q22 -3 41 13 V28 C41 40 31 47 22 51 C13 47 3 40 3 28 Z",
+    escudoU: "M9 4 H35 Q41 4 41 10 V28 C41 41 32 49 22 49 C12 49 3 41 3 28 V10 Q3 4 9 4 Z"
+  };
+  function escudo(cod) {
+    const F = SILUETAS[FORMA_CLUB[cod]] || SILUETAS.clasico;
+    const id = nid("e"), [t, a, b] = COLORES[cod];
+    let r;
+    if (t === "franja") r = `<rect width="44" height="53" fill="${a}"/><rect y="20" width="44" height="12" fill="${b}"/>`;
+    else if (t === "bastones") r = `<rect width="44" height="53" fill="${b}"/>` + [0,2,4].map(i => `<rect x="${3+i*7.6}" width="7.6" height="53" fill="${a}"/>`).join("");
+    else if (t === "banda") r = `<rect width="44" height="53" fill="${a}"/><polygon points="0,6 12,0 44,40 44,53 34,53 0,14" fill="${b}"/>`;
+    else if (t === "mitad") r = `<rect width="22" height="53" fill="${a}"/><rect x="22" width="22" height="53" fill="${b}"/>`;
+    else if (t === "circulo") r = `<rect width="44" height="53" fill="${a}"/><circle cx="22" cy="24" r="9" fill="${b}"/>`;
+    else if (t === "v") r = `<rect width="44" height="53" fill="${a}"/><polygon points="3,6 12,6 22,30 32,6 41,6 26,42 18,42" fill="${b}"/>`;
+    else r = `<rect width="44" height="53" fill="${a}"/>`;
+    return `<svg viewBox="0 0 44 53" aria-hidden="true"><defs><clipPath id="${id}"><path d="${F}"/></clipPath></defs><g clip-path="url(#${id})">${r}</g><path d="${F}" fill="none" stroke="rgba(0,0,0,.4)" stroke-width="2"/></svg>`;
+  }
+
+  // Banderas: franjas horizontales (color de base afuera)
+  const BANDERAS = {
+    BOC: ["#0b3d91", "#f5c400", "#0b3d91"], RIV: ["#ffffff", "#e30613", "#ffffff"], NOB: ["#d0021b", "#111111"],
+    SLO: ["#0a2a6b", "#d0021b", "#0a2a6b"], DYJ: ["#ffd400", "#00804a", "#ffd400"], ALD: ["#00843d", "#ffd100", "#00843d"],
+    ROS: ["#0b3d91", "#f5c400", "#0b3d91", "#f5c400", "#0b3d91", "#f5c400"]
+  };
+  // banderas con franjas verticales en lugar de horizontales
+  const BANDERAS_VERTICALES = { ROS: true
+  };
+  const coloresBandera = cod => BANDERAS[cod] || [COLORES[cod][1], COLORES[cod][2], COLORES[cod][1]];
+  // Fondo con las franjas de la bandera, para pintar letras (por ejemplo "¡Sincronizado!")
+  function franjasBandera(cod) {
+    const c = coloresBandera(cod), n = c.length;
+    const stops = c.map((col, i) => `${col} ${(i * 100 / n).toFixed(2)}% ${((i + 1) * 100 / n).toFixed(2)}%`).join(", ");
+    return `linear-gradient(${BANDERAS_VERTICALES[cod] ? "90deg" : "180deg"}, ${stops})`;
+  }
+  // Las franjas horizontales se reparten solo en la altura real de las mayúsculas
+  // (la caja del texto tiene espacio de más arriba y abajo, y la bandera quedaba corrida).
+  function pintarConBandera(el, cod) {
+    el.style.backgroundImage = franjasBandera(cod);
+    if (BANDERAS_VERTICALES[cod]) return;
+    document.fonts.ready.then(() => {
+      const cs = getComputedStyle(el), ctx = document.createElement("canvas").getContext("2d");
+      ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const m = ctx.measureText("SINCRONIZADO");
+      // dónde apoyan las letras: un marcador invisible sobre la línea de base
+      const marca = document.createElement("span");
+      marca.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      el.appendChild(marca);
+      const base = marca.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      marca.remove();
+      const arriba = base - m.actualBoundingBoxAscent, alto = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+      const c = coloresBandera(cod), n = c.length;
+      const stops = c.map((col, i) => `${col} ${i ? (arriba + i * alto / n).toFixed(2) + "px" : "0px"} ${i === n - 1 ? "100%" : (arriba + (i + 1) * alto / n).toFixed(2) + "px"}`).join(", ");
+      el.style.backgroundImage = `linear-gradient(180deg, ${stops})`;
+    });
+  }
+  function bandera(cod) {
+    const colores = coloresBandera(cod);
+    const X0 = 2, X1 = 34, ARR = 3, ABA = 21, AMP = 1.9, ONDAS = 2.2;
+    const y = (x, base) => base + AMP * Math.sin(((x - X0) / (X1 - X0)) * ONDAS * Math.PI * 2) * (0.35 + 0.65 * (x - X0) / (X1 - X0));
+    const borde = (base, d0, d1) => { let d = ""; const p = (d1 - d0) / 24; for (let i = 0; i <= 24; i++) { const x = d0 + i * p; d += `${i ? " L" : ""}${x.toFixed(2)} ${y(x, base).toFixed(2)}`; } return d; };
+    const banda = (b0, b1) => `M${borde(b0, X0, X1)} L${borde(b1, X1, X0)} Z`;
+    const alto = (ABA - ARR) / colores.length;
+    const g = nid("pl");
+    return `<svg class="bandera" viewBox="0 0 36 24" aria-hidden="true">
+      <defs><linearGradient id="${g}" x1="${X0}" x2="${X0 + (X1 - X0) / ONDAS}" gradientUnits="userSpaceOnUse" spreadMethod="repeat">
+        <stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".3" stop-color="#000" stop-opacity="0"/>
+        <stop offset=".55" stop-color="#000" stop-opacity=".32"/><stop offset=".85" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity=".28"/></linearGradient></defs>
+      ${BANDERAS_VERTICALES[cod]
+        ? colores.map((c, i) => { const ancho = (X1 - X0) / colores.length, xa = X0 + i * ancho, xb = xa + ancho + .05;
+            return `<path d="M${borde(ARR, xa, xb)} L${borde(ABA, xb, xa)} Z" fill="${c}"/>`; }).join("")
+        : colores.map((c, i) => `<path d="${banda(ARR + i * alto, ARR + (i + 1) * alto + .05)}" fill="${c}"/>`).join("")}
+      <path d="${banda(ARR, ABA)}" fill="url(#${g})"/>
+      <path d="${banda(ARR, ABA)}" fill="none" stroke="rgba(0,0,0,.5)" stroke-width=".9" stroke-linejoin="round"/></svg>`;
+  }
+
+  // El hincha del afiche, con la radio en alto
+  // Pie de cada pantalla: al tocarlo se despliega de qué se trata la app
+  const PIE = `<details class="pie"><summary>RELATOR DEL PUEBLO</summary>
+      <div class="acerca">
+        <p>Relator del Pueblo es un proyecto personal, hecho por una sola persona con la ayuda de Claude Code, una herramienta de inteligencia artificial.</p>
+        <p>Es libre, gratuito y de código abierto: cualquiera puede usarlo, revisarlo y mejorarlo.</p>
+        <p>No usa servidores propios ni pide cuentas. Todo pasa en tu teléfono o computadora: el micrófono se usa solo mientras sincronizás, lo que escucha se procesa ahí mismo y se descarta, nunca se guarda ni se envía a ningún lado. Tus preferencias quedan guardadas solo en tu dispositivo.</p>
+        <p>La inteligencia artificial viene incluida en la app: la primera vez que sincronizás se descarga desde acá mismo (unos 100 MB, conviene usar wifi) y queda guardada en tu dispositivo. Los relatos llegan directo desde cada radio o desde YouTube. La app no está afiliada a ningún club, radio ni canal de televisión.</p>
+      </div></details>`;
+  // Al abrir el pie, la pantalla se desliza sola hasta mostrar el texto entero
+  document.addEventListener("toggle", e => {
+    const d = e.target;
+    if (!d.classList || !d.classList.contains("pie") || !d.open) return;
+    const pantalla = d.closest(".pantalla"); if (!pantalla) return;
+    requestAnimationFrame(() => {
+      const falta = d.getBoundingClientRect().bottom - pantalla.getBoundingClientRect().bottom + 16;
+      if (falta > 0) pantalla.scrollBy({ top: falta, behavior: "smooth" });
+    });
+  }, true);
+  // Al cerrarlo, el texto se va con la animación inversa: se desvanece y se achica,
+  // y la pantalla vuelve a subir suave a medida que se achica
+  document.addEventListener("click", e => {
+    const s = e.target.closest && e.target.closest(".pie summary"); if (!s) return;
+    const d = s.parentElement; if (!d.open || d.dataset.cerrando) return;
+    e.preventDefault();
+    const a = d.querySelector(".acerca");
+    d.dataset.cerrando = "1";
+    a.style.height = a.offsetHeight + "px"; a.style.overflow = "hidden";
+    a.getBoundingClientRect();
+    a.style.transition = "height .35s ease-in, opacity .3s ease-in, transform .3s ease-in, margin .35s ease-in, padding .35s ease-in";
+    Object.assign(a.style, { height: "0px", opacity: "0", transform: "translateY(-6px)", marginTop: "0px", paddingTop: "0px", paddingBottom: "0px", borderWidth: "0px" });
+    d.classList.add("cerrando");
+    setTimeout(() => { d.open = false; a.removeAttribute("style"); d.classList.remove("cerrando"); delete d.dataset.cerrando; }, 360);
+  });
+  // Lo que grita el hincha de cada club en el cartel (los que no están, gritan "¡VAMOS!").
+  // Por ahora todos gritan "¡VAMOS!". Ejemplo para más adelante: RIV: "EL MÁS GRANDE, LEJOS"
+  // (las frases largas se reparten solas en 2 o 3 renglones, pero el hincha tapa parte del texto).
+  const LEMAS = {};
+  const grito = cod => LEMAS[cod] || "¡VAMOS!";
+  // Colores del muñeco cuando no conviene el automático: [cuerpo, sombra]
+  const FIGURA = { RIV: ["#ffffff", "#e30613"] };
+  function afiche(cod, texto, alto = 300) {
+    const [tA, tB] = FIGURA[cod] || tintas(cod);
+    // en un muñeco claro, las rayitas de la radio van del color de la sombra y la camiseta va sin borde
+    const detalle = lum(tA) > .85 ? tB : "#f4efe3", bordeCamiseta = lum(tA) > .85 ? "none" : tA;
+    const [t, a, b] = cod ? COLORES[cod] : NEUTRO.camiseta;
+    const [gA, gB] = cod ? [a, b] : NEUTRO.gorro;
+    const CAL = "#f2f4ee";
+    const trama = lum(tB) > .3 && lum(tB) < .97 && !/^#c8682d$/i.test(tB) ? tB : CAL;
+    const p1 = nid("p"), p2 = nid("p"), gF = nid("g");
+    // Frases largas: se reparten en 1 a 3 renglones, eligiendo el corte que deja la letra más grande
+    const palabras = texto.split(/\s+/);
+    let renglones = [texto], fs = Math.min(132, 640 / texto.length);
+    const probar = ls => { const f = Math.min(132, 640 / Math.max(...ls.map(l => l.length)), 250 / (ls.length * .9)); if (f > fs) { fs = f; renglones = ls; } };
+    for (let i = 1; i < palabras.length; i++) {
+      probar([palabras.slice(0, i).join(" "), palabras.slice(i).join(" ")]);
+      for (let j = i + 1; j < palabras.length; j++) probar([palabras.slice(0, i).join(" "), palabras.slice(i, j).join(" "), palabras.slice(j).join(" ")]);
+    }
+    const interlinea = fs * .9, yTexto = 150 + fs * .33 - (renglones.length - 1) * interlinea / 2;
+    const tspans = renglones.map((l, i) => `<tspan x="150" y="${(yTexto + i * interlinea).toFixed(1)}">${l}</tspan>`).join("");
+    const figura = c => `
+      <g stroke="${c}" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M138 150 L112 112 L102 76" stroke-width="15"/><path d="M166 150 L194 116 L206 84" stroke-width="15"/>
+        <path d="M142 204 L120 232 L132 262" stroke-width="16"/><path d="M162 204 L190 226 L180 258" stroke-width="16"/></g>
+      <circle cx="152" cy="124" r="19" fill="${c}"/>
+      <path d="M130 120 C128 96 140 86 152 86 C166 86 176 96 174 120 Z" fill="${c}"/>
+      <circle cx="152" cy="82" r="8" fill="${c}"/><circle cx="206" cy="78" r="9" fill="${c}"/>
+      <g transform="rotate(-18 100 60)"><rect x="86" y="40" width="28" height="40" rx="4" fill="${c}"/><path d="M108 40 L118 4" stroke="${c}" stroke-width="3" stroke-linecap="round"/></g>`;
+    const y0 = (300 - alto) / 2;
+    return `<svg viewBox="0 ${y0} 300 ${alto}" aria-hidden="true">
+      <defs>
+        <pattern id="${p1}" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <path d="M0 0 H9 M0 0 V9" stroke="${trama}" stroke-width=".9" fill="none"/>
+          <circle cx="0" cy="0" r=".9" fill="${trama}"/><circle cx="9" cy="0" r=".9" fill="${trama}"/><circle cx="0" cy="9" r=".9" fill="${trama}"/><circle cx="9" cy="9" r=".9" fill="${trama}"/></pattern>
+        <pattern id="${p2}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(-15)"><circle cx="2.5" cy="2.5" r="1.4" fill="#0c1f14"/></pattern>
+        <radialGradient id="${gF}" cx="152" cy="160" r="135" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#fff7da" stop-opacity=".42"/><stop offset=".55" stop-color="#fff7da" stop-opacity=".16"/><stop offset="1" stop-color="#fff7da" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse cx="152" cy="160" rx="150" ry="140" fill="url(#${gF})"/>
+      <g transform="rotate(-9 150 150)"><text text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="800" font-size="${fs.toFixed(1)}" fill="url(#${p1})" stroke="${trama}" stroke-width=".8" letter-spacing="${renglones.length > 1 ? -1.5 : -3}" opacity=".6">${tspans}</text></g>
+      <ellipse cx="152" cy="276" rx="70" ry="9" fill="url(#${p2})" opacity=".7"/>
+      <g stroke="${CAL}" stroke-width="3" stroke-linecap="round" opacity=".85"><path d="M64 120 L40 112 M70 146 L38 146 M232 120 L262 110 M236 150 L266 152 M90 36 L82 20 M218 44 L230 28"/></g>
+      <g transform="translate(5 4)">${figura(tB)}</g>
+      ${figura(tA)}
+      <g transform="rotate(-18 100 60)" stroke="${detalle}" stroke-linecap="round" fill="none"><path d="M91 48 H109" stroke-width="3"/><path d="M92 60 H108 M92 66 H108 M92 72 H108" stroke-width="1.8" opacity=".85"/></g>
+      ${recortar("M136 142 Q152 136 168 142 L172 206 Q152 212 132 206 Z", relleno(t, a, b, 128, 134, 48, 80))}
+      <path d="M136 142 Q152 136 168 142 L172 206 Q152 212 132 206 Z" fill="none" stroke="${bordeCamiseta}" stroke-width="2.5"/>
+      ${recortar("M130 120 C128 96 140 86 152 86 C166 86 176 96 174 120 Z", rayas(gA, gB, 126, 84, 52, 38, 4))}
+    </svg>`;
+  }
+
+  // ======================= Dial =======================
+  const LUPA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><path d="M15 15 L21 21"/></svg>`;
+  const tieneRelatos = c => relatosDe(c).length > 0;
+  function dial(cod) {
+    const n = cod ? POR_COD[cod].nombre : null;
+    return `<div class="dial"><div class="dial-fila"><div class="ventana"><div class="cinta">${EQUIPOS.map(([c, nom], i) =>
+        `<button class="est ${tieneRelatos(c) ? "" : "off"}" data-c="${c}" title="${esc(nom)}" aria-label="${esc(nom)}"><span class="f">${530 + i * 37}</span>${escudo(c)}</button>`).join("")}</div><div class="aguja"></div></div>
+        <button class="buscar" aria-label="Buscar equipo">${LUPA}</button></div>
+      <div class="dial-pie"><span>AM · FM · YT</span><span class="sintonia">${n ? `<b>●</b> ${esc(n)}` : "Girá el dial"}</span></div></div>`;
+  }
+  function activarDial(p, cod, alSintonizar) {
+    const cinta = p.querySelector(".cinta");
+    const items = [...cinta.querySelectorAll(".est")];
+    const centrar = (i, suave) => cinta.scrollTo({ left: items[i].offsetLeft - cinta.clientWidth / 2 + items[i].offsetWidth / 2, behavior: suave ? "smooth" : "auto" });
+    const idx = cod ? items.findIndex(it => it.dataset.c === cod) : 3;
+    requestAnimationFrame(() => { centrar(idx, false); if (cod) items[idx].classList.add("sint"); });
+    let t, tocado = false;
+    const dialEl = p.querySelector(".dial");
+    ["pointerdown", "touchstart", "wheel", "keydown"].forEach(ev => dialEl.addEventListener(ev, () => tocado = true, { passive: true }));
+    cinta.addEventListener("scroll", () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (!tocado) return;
+        const centro = cinta.scrollLeft + cinta.clientWidth / 2;
+        let m = 0, d = Infinity;
+        items.forEach((it, i) => { const dd = Math.abs(it.offsetLeft + it.offsetWidth / 2 - centro); if (dd < d) { d = dd; m = i; } });
+        items.forEach((it, i) => it.classList.toggle("sint", i === m));
+        const c = items[m].dataset.c;
+        p.querySelector(".sintonia").innerHTML = `<b>●</b> ${esc(POR_COD[c].nombre)}`;
+        if (c !== cod) alSintonizar(c);
+      }, 160);
+    });
+    items.forEach((it, i) => it.addEventListener("click", () => {
+      tocado = true;
+      const destino = items[i].offsetLeft - cinta.clientWidth / 2 + items[i].offsetWidth / 2;
+      // si ya está bajo la aguja no hay movimiento (ni evento de scroll): lo elegimos directo
+      if (Math.abs(cinta.scrollLeft - destino) < 3) {
+        items.forEach((x, k) => x.classList.toggle("sint", k === i));
+        p.querySelector(".sintonia").innerHTML = `<b>●</b> ${esc(POR_COD[it.dataset.c].nombre)}`;
+        alSintonizar(it.dataset.c);
+      } else centrar(i, true);
+    }));
+    p.querySelector(".buscar").addEventListener("click", () => {
+      let caja = dialEl.querySelector(".busq");
+      if (caja) { caja.remove(); return; }
+      caja = document.createElement("div"); caja.className = "busq";
+      caja.innerHTML = `<input type="text" placeholder="Escribí tu equipo…" autocomplete="off" aria-label="Buscar equipo"><ul></ul>`;
+      dialEl.querySelector(".dial-fila").after(caja);
+      const inp = caja.querySelector("input"), ul = caja.querySelector("ul");
+      const sinT = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+      const mostrar = () => {
+        const q = sinT(inp.value.trim());
+        const pts = x => { const n = sinT(x[1]); return (n.startsWith(q) ? 0 : n.split(/[\s(]+/).some(w => w.startsWith(q)) ? 2 : 4) + (tieneRelatos(x[0]) ? 0 : 1); };
+        const hits = EQUIPOS.filter(e => !q || sinT(e[1]).includes(q)).sort((a, b) => q ? pts(a) - pts(b) : 0).slice(0, 6);
+        ul.innerHTML = hits.map(([c, n]) => `<li data-c="${c}">${esc(n)}<small>${tieneRelatos(c) ? "" : "sin relatos aún"}</small></li>`).join("");
+      };
+      const elegir = c => { caja.remove(); tocado = true; centrar(items.findIndex(it => it.dataset.c === c), true); };
+      inp.addEventListener("input", mostrar);
+      inp.addEventListener("keydown", e => { if (e.key === "Enter") { const li = ul.querySelector("li"); if (li) elegir(li.dataset.c); } if (e.key === "Escape") caja.remove(); });
+      ul.addEventListener("click", e => { const li = e.target.closest("li"); if (li) elegir(li.dataset.c); });
+      mostrar(); inp.focus();
+    });
+    return {
+      reiniciar() {
+        items.forEach(it => it.classList.remove("sint"));
+        p.querySelector(".sintonia").textContent = "Girá el dial";
+        const caja = dialEl.querySelector(".busq"); if (caja) caja.remove();
+      },
+      centrarEn(c) {
+        const i = items.findIndex(it => it.dataset.c === c); if (i < 0) return;
+        centrar(i, false); items.forEach((it, k) => it.classList.toggle("sint", k === i));
+        p.querySelector(".sintonia").innerHTML = `<b>●</b> ${esc(POR_COD[c].nombre)}`;
+      }
+    };
+  }
+
+  // ======================= YouTube / links =======================
+  function idYouTube(url) {
+    try { const u = new URL(url);
+      if (u.hostname.includes("youtu.be")) return u.pathname.slice(1);
+      if (u.searchParams.get("v")) return u.searchParams.get("v");
+      const m = u.pathname.match(/\/(live|embed|shorts)\/([\w-]{6,})/); return m ? m[2] : null;
+    } catch { return null; }
+  }
+  const canalYouTube = url => { const m = (url || "").match(/youtube\.com\/channel\/(UC[\w-]+)/); return m ? m[1] : null; };
+  const necesitaLink = r => !r.url || (r.tipo === "youtube" && !idYouTube(r.url) && !canalYouTube(r.url));
+
+  // ======================= Estado =======================
+  // La app es una sola pantalla que se va desplegando hacia abajo:
+  //   bienvenida (hincha grande) → al elegir equipo se despliegan sus relatos y el hincha se achica
+  //   → al elegir un relato se despliegan el reproductor y la sincronización.
+  // st.pantalla: 0 = bienvenida, 1 = con un equipo elegido.
+  let LOGO = "";
+  const st = { cod: null, sel: -1, relatos: [], tvTipo: store.get("rpt.tvTipo", null), tvCanal: store.get("rpt.tvCanal", null), pantalla: 0 };
+  const tvListo = () => !!(st.tvTipo && st.tvCanal);
+  const claveMemoria = () => `${st.tvTipo || "?"}-${st.tvCanal || "?"}.${POR_COD[st.cod].id}.${st.relatos[st.sel].key}`;
+  let agujaPrevia = null;
+  // Cambia el dibujo del hincha por fundido: el viejo queda encima y se desvanece mientras aparece el nuevo
+  function fundirHincha(svgNuevo) {
+    const h = $("hinchaChico"); if (!h) return;
+    h.querySelectorAll(".saliente").forEach(v => v.remove());   // si quedó uno a medio fundir, se va
+    const viejo = h.querySelector("svg");
+    h.insertAdjacentHTML("afterbegin", svgNuevo);
+    if (!viejo) return;
+    h.querySelector("svg").classList.add("entrante");
+    viejo.classList.add("saliente");
+    viejo.getBoundingClientRect();
+    viejo.style.opacity = "0";
+    setTimeout(() => viejo.remove(), 520);
+  }
+  // Cambia el contenido de un bloque y anima su altura de la vieja a la nueva
+  // (así lo que está abajo, como el hincha, se mueve suave en vez de saltar)
+  function suavizarAltura(el, cambiar) {
+    const antes = el.offsetHeight;
+    // si el contenido se achica, el navegador recorta el scroll de golpe: lo guardamos para devolverlo
+    const pantalla = el.closest(".pantalla"), scroll = pantalla ? pantalla.scrollTop : 0;
+    clearTimeout(el._suave);
+    el.style.transition = ""; el.style.height = ""; el.style.overflow = "";
+    cambiar();
+    const despues = el.offsetHeight;
+    if (Math.abs(antes - despues) < 2) return;
+    el.style.overflow = "hidden"; el.style.height = antes + "px";
+    if (pantalla) pantalla.scrollTop = scroll;
+    el.getBoundingClientRect();
+    el.style.transition = "height .45s ease-in-out";
+    el.style.height = despues + "px";
+    el._suave = setTimeout(() => { el.style.height = ""; el.style.overflow = ""; el.style.transition = ""; }, 470);
+  }
+  // Cierra un bloque achicándolo hasta altura 0 (lo inverso de desplegarAltura) y después lo oculta
+  function plegarAltura(el, alTerminar) {
+    el.style.overflow = "hidden"; el.style.height = el.offsetHeight + "px";
+    el.getBoundingClientRect();
+    el.style.transition = "height .4s ease-in, opacity .3s ease-in, margin .4s ease-in";
+    el.style.height = "0px"; el.style.opacity = "0"; el.style.marginTop = "0px"; el.style.marginBottom = "0px";
+    setTimeout(() => { el.hidden = true; el.removeAttribute("style"); if (alTerminar) alTerminar(); }, 420);
+  }
+  // Abre un bloque creciendo suave desde altura 0 hasta su altura real
+  // (arranca cerrado ya mismo y mide en el cuadro siguiente, cuando ya tiene adentro el reproductor)
+  function desplegarAltura(el) {
+    el.style.overflow = "hidden"; el.style.height = "0px"; el.style.opacity = "0";
+    requestAnimationFrame(() => {
+      el.style.transition = "height .45s ease-out, opacity .3s ease-out";
+      el.style.height = el.scrollHeight + "px"; el.style.opacity = "1";
+      setTimeout(() => { el.style.height = ""; el.style.overflow = ""; el.style.transition = ""; }, 480);
+    });
+  }
+
+  // ---------- Banner fijo: logo + dial ----------
+  let dialCtl = null;
+  function banner() {
+    $("banner").innerHTML = `<button class="logo-btn" id="logoBtn" type="button" aria-label="Volver al inicio">${LOGO}</button>
+      <div class="consigna-dial">Girá el dial o tocá la lupa para elegir tu equipo.</div>${dial(null)}`;
+    dialCtl = activarDial($("banner"), null, c => { if (c !== st.cod || st.pantalla === 0) elegirEquipo(c); });
+    $("logoBtn").onclick = volverAlInicio;
+  }
+  // Tocar el micrófono vuelve a la bienvenida: se pliegan los relatos y el hincha vuelve a ser grande
+  function volverAlInicio() {
+    if (st.pantalla === 0) return;
+    window.RPTSync.desmontar();
+    st.cod = null; st.sel = -1; agujaPrevia = null; st.pantalla = 0;
+    aplicarTintas(null);
+    dialCtl.reiniciar();
+    $("p1").scrollTo({ top: 0, behavior: "smooth" });
+    plegarAltura($("equipo"), () => { $("equipo").innerHTML = ""; });
+    const h = $("hinchaChico");
+    h.classList.remove("chico", "festejo"); fundirHincha(afiche(null, "¡VAMOS!")); hinchaTexto = "¡VAMOS!";
+    const b = $("bajada"); b.hidden = false; desplegarAltura(b);
+  }
+
+  // ---------- Bienvenida: hincha grande y la bajada ----------
+  function inicio() {
+    aplicarTintas(null);
+    $("c1").innerHTML = `
+      <div class="equipo" id="equipo" hidden></div>
+      <div class="afiche" id="hinchaChico">${afiche(null, "¡VAMOS!")}</div>
+      <div class="bajada" id="bajada"><div class="t">Juega el amor de tu vida.<br>El relato lo elegís vos.</div></div>
+      ${PIE}`;
+  }
+
+  // ---------- Al elegir equipo: se despliegan sus relatos y el hincha se achica con sus colores ----------
+  function elegirEquipo(cod, sinAnimacion) {
+    window.RPTSync.desmontar();
+    const primeraVez = st.pantalla === 0;
+    st.pantalla = 1;
+    st.cod = cod; st.sel = -1; agujaPrevia = null;
+    st.relatos = relatosDe(cod);
+    aplicarTintas(cod);
+    const e = POR_COD[cod];
+    // el hincha se achica y se pone la camiseta del equipo
+    const h = $("hinchaChico");
+    h.classList.add("chico"); h.classList.remove("festejo");
+    fundirHincha(afiche(cod, grito(cod))); hinchaTexto = grito(cod);
+    // "Juega el amor de tu vida…" se va
+    const b = $("bajada");
+    if (!b.hidden) { if (sinAnimacion) b.hidden = true; else plegarAltura(b); }
+    const eq = $("equipo");
+    const armar = () => {
+    eq.hidden = false;
+    eq.innerHTML = `
+      <div class="titulo"><h2>${esc(e.nombre)}${bandera(cod)}</h2><small id="cuenta"></small></div>
+      <p class="consigna">Elegí quién te cuenta el partido.</p>
+      <div id="lista"></div>
+      <button class="agregar-btn" id="agregarBtn" type="button">+ Agregar un relato (radio o YouTube)</button>
+      <form class="hoja" id="formAgregar" hidden>
+        <label>Nombre del programa<input id="agNombre" required placeholder="Ej: La radio del barrio"></label>
+        <label>Relator (opcional)<input id="agRelator" placeholder="Ej: Juan Pérez"></label>
+        <label>Link (stream de radio o YouTube)<input id="agUrl" type="url" required placeholder="https://..."></label>
+        <div class="botones"><button class="pri" type="submit">Guardar</button><button type="button" id="agCancelar">Cancelar</button></div>
+        <p class="nota">Se guarda solo en este dispositivo.</p>
+      </form>`;
+    $("agregarBtn").onclick = () => { $("formAgregar").hidden = false; $("agregarBtn").hidden = true; $("agNombre").focus(); };
+    $("agCancelar").onclick = () => { $("formAgregar").hidden = true; $("agregarBtn").hidden = false; };
+    $("agUrl").oninput = () => $("agUrl").setCustomValidity("");
+    $("formAgregar").onsubmit = ev => {
+      ev.preventDefault();
+      const nombre = $("agNombre").value.trim(), url = $("agUrl").value.trim();
+      if (!nombre || !url) return;
+      // solo links seguros (https): los http no suenan en una página segura y pueden ser espiados en el camino
+      if (!/^https:\/\//i.test(url)) { $("agUrl").setCustomValidity("El link tiene que empezar con https://"); $("agUrl").reportValidity(); return; }
+      const k = "rpt.propios." + e.id, lista = store.get(k, []);
+      lista.push({ nombre, relator: $("agRelator").value.trim(), url, tipo: /youtu\.?be/i.test(url) ? "youtube" : "radio" });
+      store.set(k, lista);
+      st.relatos = relatosDe(cod);
+      $("formAgregar").reset(); $("formAgregar").hidden = true; $("agregarBtn").hidden = false;
+      elegirRelato(st.relatos.length - 1);
+    };
+    dibujarLista();
+    };
+    // la primera vez, los relatos se despliegan hacia abajo; si ya había un equipo,
+    // cambia el contenido y la altura se acomoda suave (con más o menos radios)
+    if (primeraVez) { armar(); if (!sinAnimacion) desplegarAltura(eq); }
+    else suavizarAltura(eq, armar);
+  }
+
+  function dibujarLista() {
+    const L = st.relatos;
+    const abierto = $("detalle"); if (abierto) abierto.remove();   // lo desplegado debajo se vuelve a armar si hace falta
+    $("cuenta").textContent = L.length ? `${L.length} relato${L.length === 1 ? "" : "s"}` : "";
+    if (!L.length) {
+      $("lista").innerHTML = `<p class="vacio">Todavía no hay relatos cargados para este equipo. Si conocés una radio o un canal que lo transmita, agregalo abajo.</p>`;
+      return;
+    }
+    $("lista").innerHTML = `<div class="fmix"><span class="aguja-rel"></span>${L.map((r, i) => `
+      <div class="mfila ${i === st.sel ? "sel" : ""}" data-i="${i}" role="button" tabindex="0">
+        <span class="esc"></span>
+        <span class="cont"><span class="num">${esc(nombreVisible(r))}</span>
+          <span class="linea2"><span class="relator">Relato: ${esc(r.relator || "a confirmar")}</span><span class="medio">${esc(medioDe(r))}</span>
+          ${r.propio ? `<button class="quitar" type="button" data-q="${i}">quitar</button>` : ""}</span></span></div>`).join("")}</div>`;
+    $("lista").querySelectorAll(".mfila").forEach(f => {
+      const i = +f.dataset.i;
+      f.addEventListener("click", ev => { if (ev.target.closest(".quitar")) return; elegirRelato(i); });
+      f.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); elegirRelato(i); } });
+    });
+    $("lista").querySelectorAll(".quitar").forEach(b => b.addEventListener("click", () => quitarPropio(st.relatos[+b.dataset.q])));
+    ajustarNombres();
+    moverAguja();
+  }
+
+  function quitarPropio(r) {
+    const e = POR_COD[st.cod], k = "rpt.propios." + e.id, lista = store.get(k, []);
+    lista.splice(Number(r.key.slice(1)), 1); store.set(k, lista);
+    window.RPTSync.desmontar();
+    st.sel = -1; st.relatos = relatosDe(st.cod);
+    dibujarLista();
+  }
+
+  // ---------- Escuchar y sincronizar: se despliega debajo del relato elegido ----------
+  function elegirRelato(i, demo, reabrir) {
+    // tocar el relato que ya está abierto lo cierra (y lo de abajo sube suave)
+    if (i === st.sel && $("detalle") && !demo && !reabrir) {
+      window.RPTSync.desmontar();
+      suavizarAltura($("equipo"), () => { st.sel = -1; dibujarLista(); });
+      hincha(grito(st.cod));
+      return;
+    }
+    // si ya había otro relato abierto, se cambia el contenido y la altura se acomoda suave;
+    // si no había ninguno, se despliega desde cero
+    if ($("detalle") && !demo) suavizarAltura($("equipo"), () => armarRelato(i));
+    else { armarRelato(i, demo); if (!demo) desplegarAltura($("detalle")); }
+    // la pantalla se desliza sola hasta mostrar lo que se abrió
+    const pantalla = $("p1"), det = $("detalle");
+    requestAnimationFrame(() => pantalla.scrollTo({ top: det.getBoundingClientRect().top - pantalla.getBoundingClientRect().top + pantalla.scrollTop - 10, behavior: demo ? "auto" : "smooth" }));
+  }
+
+  function armarRelato(i, demo) {
+    window.RPTSync.desmontar();
+    st.sel = i;
+    dibujarLista();
+    hincha(grito(st.cod));
+    const r = st.relatos[i];
+    // se abre debajo de toda la lista: el dial lateral y las otras radios quedan donde están
+    // (el hincha chico queda siempre más abajo, fuera de este bloque)
+    $("lista").insertAdjacentHTML("afterend", `<div class="detalle" id="detalle">
+      <div class="hoja" id="pegar" hidden></div>
+      <div class="reproductor" id="reproductor" hidden></div>
+      <div id="zona"></div>
+    </div>`);
+    if (demo) return;
+    if (necesitaLink(r)) {
+      const p = $("pegar"); p.hidden = false;
+      p.innerHTML = `<div class="msg">Falta el link</div>
+        <div class="det">${r.tipo === "youtube" ? "Pegá el link de la transmisión en vivo de hoy (youtube.com/watch?v=… o youtube.com/live/…)." : "Todavía no tenemos el link del stream de esta radio. Si lo tenés, pegalo acá."}</div>
+        <label style="margin-top:10px">Link<input id="pegarUrl" type="url" placeholder="https://..."></label>
+        <div class="det" id="pegarAviso" hidden></div>
+        <div class="botones"><button class="pri" type="button" id="pegarOk">Usar este link</button></div>`;
+      const avisar = t => { const a = $("pegarAviso"); a.textContent = t; a.hidden = false; $("pegarUrl").focus(); };
+      $("pegarOk").onclick = () => {
+        const url = $("pegarUrl").value.trim();
+        if (!/^https?:\/\//i.test(url)) return avisar("El link tiene que empezar con https://");
+        // Un link de canal tipo youtube.com/@nombre no se puede abrir directo: hace falta el del vivo
+        if (r.tipo === "youtube" && !idYouTube(url) && !canalYouTube(url))
+          return avisar("Ese es el link del canal. Entrá al vivo y copiá el link de esa transmisión.");
+        // Una página https no puede reproducir un stream http
+        if (r.tipo !== "youtube" && location.protocol === "https:" && /^http:/i.test(url))
+          return avisar("Este link empieza con http:// y el navegador no lo deja sonar. Buscá la versión https://");
+        store.set(`rpt.link.${POR_COD[st.cod].id}.${r.key}`, url);
+        st.relatos = relatosDe(st.cod);
+        elegirRelato(i, false, true);
+      };
+      return;
+    }
+    montarRelato();
+  }
+
+  function montarRelato() {
+    const r = st.relatos[st.sel];
+    const datos = { ...r };
+    if (r.tipo === "youtube") {
+      const v = idYouTube(r.url);
+      // youtube-nocookie.com: la versión de YouTube que no deja cookies de seguimiento hasta que se reproduce
+      const yt = "https://www.youtube-nocookie.com/embed/";
+      datos.embed = v ? `${yt}${v}` : `${yt}live_stream?channel=${canalYouTube(r.url)}`;
+    }
+    $("reproductor").hidden = false;
+    zonaLista();
+    window.RPTSync.montar($("reproductor"), datos, claveMemoria(), ui);
+  }
+  // El hincha chico de abajo cambia según el momento
+  let hinchaTexto = "¡VAMOS!";
+  function hincha(texto, festejo) {
+    const h = $("hinchaChico"); if (!h) return;
+    h.classList.toggle("festejo", !!festejo);
+    if (hinchaTexto === texto) return;
+    hinchaTexto = texto;
+    fundirHincha(afiche(st.cod, texto));
+  }
+
+  // ---------- Zona de sincronización (debajo del reproductor) ----------
+  // Cómo ve el partido: primero el tipo de servicio, después el canal
+  // Dibujitos de línea para cada forma de ver el partido
+  const ICONO_TV = {
+    // cable coaxial: el cable curvo, la virola, la tuerca y el pinche
+    cable: `<g transform="translate(0 -3)"><path d="M2 19c3 0 4-4 7-4"/><rect x="9" y="12.5" width="3.5" height="5" rx=".6"/><rect x="12.5" y="10.5" width="4.5" height="9" rx="1"/><path d="M12.5 15h4.5M17 15h4.5"/></g>`,
+    // decodificador tipo Flow: la cajita con su luz y la señal arriba
+    streaming: `<g transform="translate(0 -1)"><rect x="3.5" y="12" width="17" height="8" rx="2"/><circle cx="7" cy="16" r=".9" fill="currentColor" stroke="none"/><path d="M10.5 16h6.5M9 8.2a4.2 4.2 0 0 1 6 0M6.8 5.8a7.4 7.4 0 0 1 10.4 0"/></g>`,
+    // antena satelital tipo DirecTV: el plato, el brazo con el LNB y el soporte
+    satelital: `<path d="M4.5 4.5a10 10 0 0 0 12 12z"/><path d="M10.5 10.5l6-6"/><circle cx="17.6" cy="3.4" r="1.3"/><path d="M10 14.5V21M6.5 21h7"/>`
+  };
+  const iconoTV = v => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONO_TV[v]}</svg>`;
+  const TV_TIPO = [["cable", "Cable"], ["streaming", "Streaming"], ["satelital", "Satelital"]];
+  const TV_CANAL = [["tnt", "TNT Sports"], ["espn", "ESPN Premium"], ["tyc", "TyC Sports"], ["disney", "Disney+"]];
+  // Ajuste fino (solo después de sincronizar): ◀◀ atrasa el relato, ▶▶ lo adelanta, de a medio segundo
+  const REBOBINAR = `<svg viewBox="0 0 30 20"><path d="M14 3v14L3 10zM27 3v14L16 10z" fill="currentColor"/></svg>`;
+  const ADELANTAR = `<svg viewBox="0 0 30 20"><path d="M3 3v14l11-7zM16 3v14l11-7z" fill="currentColor"/></svg>`;
+  const textoContador = s => s === 0 ? "0,0 s" : `${s > 0 ? "−" : "+"}${Math.abs(s).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+  const ajusteHTML = () => `<div class="ajuste">
+      <div class="fila">
+        <button type="button" class="tecla" data-aj="0.5" aria-label="Atrasar el relato medio segundo">${REBOBINAR}</button>
+        <div class="contador" id="contador">${textoContador(ajusteTotal)}</div>
+        <button type="button" class="tecla" data-aj="-0.5" aria-label="Adelantar el relato medio segundo">${ADELANTAR}</button>
+      </div>
+      <div class="rotulos"><span>Atrasar relato</span><span>ajuste</span><span>Adelantar relato</span></div>
+    </div>`;
+  let ajusteTotal = 0;   // lo que el usuario movió a mano desde la última sincronización (positivo = atrasado)
+  function conectarAjuste() {
+    $("zona").querySelectorAll("[data-aj]").forEach(b => b.onclick = () => window.RPTSync.ajusteManual(Number(b.dataset.aj)));
+  }
+  let memoriaTexto = "";
+  function zonaLista() {
+    const chips = (lista, actual, grupo, clase) => `<div class="chips ${clase || ""}" role="radiogroup">${lista.map(([v, n, nota]) =>
+      `<button type="button" class="chip ${v === actual ? "sel" : ""}" data-g="${grupo}" data-v="${v}" role="radio" aria-checked="${v === actual}">${ICONO_TV[v] ? iconoTV(v) : grupo === "canal" ? `<span class="ico punto ${v}" aria-hidden="true"></span>` : ""}${n}${nota ? `<small>${nota}</small>` : ""}</button>`).join("")}</div>`;
+    const listo = tvListo();
+    // Cada paso aparece desplegándose recién cuando se elige el anterior: tipo → canal → Sincronizar
+    const abrir = zonaLista.abrirCanales, abrirSync = zonaLista.abrirSync;
+    zonaLista.abrirCanales = zonaLista.abrirSync = false;
+    $("zona").innerHTML = `
+      <div class="campo">¿Cómo ves el partido?${chips(TV_TIPO, st.tvTipo, "tipo")}</div>
+      ${st.tvTipo ? `<div class="campo canales ${abrir ? "desplegar" : ""}">¿En qué canal?${chips(TV_CANAL, st.tvCanal, "canal", "dos")}</div>` : ""}
+      ${listo ? `<div class="${abrirSync ? "desplegar" : ""}"><button class="sync" id="syncBtn" type="button">Sincronizar</button></div>` : ""}
+      <div class="mem" id="mem">${esc(memoriaTexto)}</div>`;
+    $("zona").querySelectorAll(".chip").forEach(b => b.onclick = () => {
+      if (b.dataset.g === "tipo") { zonaLista.abrirCanales = !st.tvTipo; st.tvTipo = b.dataset.v; store.set("rpt.tvTipo", st.tvTipo); }
+      else { zonaLista.abrirSync = !st.tvCanal; st.tvCanal = b.dataset.v; store.set("rpt.tvCanal", st.tvCanal); }
+      window.RPTSync.cambiarClave(claveMemoria());
+      zonaLista();
+    });
+    if (listo) $("syncBtn").onclick = () => window.RPTSync.sincronizar(ui);
+  }
+  const AFICHE_PASO = { 0: "OÍDO", 1: "OÍDO", 2: "SHHH", 3: "UFFF" };
+  /* Barra de carga única para toda la sincronización: arranca vacía, se llena de a una
+     pelotita sincronizada con lo que va pasando y nunca vuelve para atrás.
+       paso 1 escuchar la tele ........ 0% → 35%
+       paso 2 escuchar el relato ...... 35% → 70%
+       la IA compara ................. 70% → 85% (avanza despacio mientras trabaja)
+       paso 3 (si hace falta) ........ 85% → 98%
+       ¡listo! ....................... 100%                                                    */
+  let avance = 0, tramo = [0, 0], goteo = null;
+  function pintarBarra() {
+    const b = $("asBarra"); if (!b) return;
+    b.style.width = (avance * 100).toFixed(2) + "%";   // se llena de corrido, como una barra de progreso
+  }
+  const subirA = x => { avance = Math.max(avance, Math.min(1, x)); pintarBarra(); };
+  function definirTramo(n, texto) {
+    clearInterval(goteo); goteo = null;
+    if (n === 1) tramo = [0, .35];
+    else if (n === 2 && /compar/i.test(texto)) {
+      tramo = [.70, .85];
+      subirA(.70);
+      goteo = setInterval(() => subirA(avance + (.85 - avance) * .04), 300);   // la IA no informa avance: se acerca de a poco
+    }
+    else if (n === 2) tramo = [.35, .70];
+    else if (n === 3) tramo = [.85, .98];
+    else tramo = [avance, avance];
+  }
+  function zonaAsistente() {
+    if ($("asMsg")) return;
+    avance = 0; tramo = [0, 0];
+    $("zona").innerHTML = `
+      <div class="hoja" id="asistente">
+        <div class="pasos" id="asPasos"><div>1 · Tele</div><div>2 · Relato</div><div>3 · Comparar</div></div>
+        <div class="msg" id="asMsg"></div>
+        <div class="trama" id="asTrama"><div id="asBarra"></div></div>
+        <p class="nota" id="asDescarga" hidden></p>
+        <p class="aviso" id="asAviso" hidden></p>
+        <div class="escucha" id="asEscucha" hidden></div>
+        <div class="botones"><button class="pri" type="button" id="asContinuar" hidden></button><button type="button" id="asCancelar">Cancelar</button></div>
+      </div>`;
+    $("asContinuar").onclick = () => { $("asContinuar").hidden = true; const r = continuar; continuar = null; if (r) r(); };
+    $("asCancelar").onclick = () => { window.RPTSync.cancelar(); const r = continuar; continuar = null; if (r) r(); };
+  }
+  let continuar = null, pasoAfiche = -1;
+  function marcarPaso(n) {
+    $("asPasos").querySelectorAll("div").forEach((d, i) => { d.className = i + 1 < n ? "ok" : i + 1 === n ? "act" : ""; });
+    hincha(AFICHE_PASO[n] || "OÍDO");
+  }
+
+  // Lo que el asistente de sync.js le va contando a la pantalla
+  const ui = {
+    paso(n, texto) {
+      zonaAsistente(); marcarPaso(n);
+      $("asMsg").textContent = texto;
+      $("asContinuar").hidden = true; $("asCancelar").hidden = false;
+      definirTramo(n, texto);
+      pintarBarra();
+    },
+    progreso(p) { subirA(tramo[0] + p * (tramo[1] - tramo[0])); },   // de a una pelotita entera
+    descarga(p, total) {
+      const d = $("asDescarga"); if (!d) return;
+      d.hidden = p >= 1;
+      d.textContent = `Descargando la IA (solo la primera vez, ~${Math.round(total / 1048576)} MB): ${Math.round(p * 100)}%`;
+    },
+    aviso(t) {
+      const a = $("asAviso");
+      if (a) { a.hidden = !t; a.textContent = t || ""; }
+      else { memoriaTexto = t || memoriaTexto; const m = $("mem"); if (m) m.textContent = t; }
+    },
+    texto(cual, t, agregar) {
+      const e = $("asEscucha"); if (!e) return;
+      e.hidden = false;
+      const previo = e.dataset[cual] || "";
+      e.dataset[cual] = agregar ? (previo + " " + t) : t;
+      const corto = s => (s || "").trim().split(/\s+/).slice(-14).join(" ");
+      e.innerHTML = (e.dataset.tele ? `TELE: <b>"…${esc(corto(e.dataset.tele))}"</b><br>` : "") + (e.dataset.relato ? `RELATO: <b>"…${esc(corto(e.dataset.relato))}"</b>` : "");
+    },
+    esperarContinuar(n, html, etiqueta) {
+      zonaAsistente(); marcarPaso(n);
+      $("asMsg").innerHTML = html;
+      clearInterval(goteo); goteo = null;   // mientras espera al usuario, la barra queda quieta
+      const b = $("asContinuar"); b.textContent = etiqueta; b.hidden = false; b.focus();
+      return new Promise(res => { continuar = res; });
+    },
+    fin(ok, html, advertencia) {
+      clearInterval(goteo); goteo = null;
+      // si salió bien, primero se completan todas las pelotitas y después aparece el ¡GOOOL!
+      if (ok && $("asBarra")) { subirA(1); setTimeout(() => ui.mostrarFin(ok, html, advertencia), 650); }
+      else ui.mostrarFin(ok, html, advertencia);
+    },
+    mostrarFin(ok, html, advertencia) {
+      pasoAfiche = -1;
+      if (ok && !advertencia) {
+        hincha("GOOOL", true);
+        ajusteTotal = 0;
+        $("zona").innerHTML = `
+          <div class="listo"><div class="t" id="listoTitulo">¡Sincronizado!</div><div class="s">${html.replace(/^¡Sincronizado!\s*/, "").replace("<br><small>", "<small>")}</div></div>
+          <div class="desplegar">${ajusteHTML()}</div>
+          <div class="mem" id="mem">${esc(memoriaTexto)}</div>
+          <button class="sync chica" id="otraVez" type="button">Volver a sincronizar</button>`;
+        pintarConBandera($("listoTitulo"), st.cod);
+      } else {
+        hincha(grito(st.cod));
+        $("zona").innerHTML = `
+          <div class="hoja"><div class="det">${html}</div>
+            <div class="botones"><button class="pri" type="button" id="otraVez">Probar de nuevo</button></div></div>
+          <div class="mem" id="mem">${esc(memoriaTexto)}</div>`;
+      }
+      $("otraVez").onclick = () => window.RPTSync.sincronizar(ui);
+      conectarAjuste();
+    },
+    // sync.js avisa cada ajuste a mano que logró aplicar
+    ajustado(paso) {
+      ajusteTotal = Math.round((ajusteTotal + paso) * 10) / 10;
+      const c = $("contador"); if (c) c.textContent = textoContador(ajusteTotal);
+    },
+    memoria(dato) {
+      memoriaTexto = dato
+        ? `Recordado para este relato: ${(Math.round(Math.abs(dato.adelanto) * 10) / 10).toLocaleString("es-AR")} s ${dato.adelanto >= 0 ? "adelantado" : "atrasado"} respecto de tu tele (${dato.n} ${dato.n === 1 ? "vez" : "veces"}).`
+        : "Primera vez con este relato: tocá Sincronizar con la tele sonando.";
+      const m = $("mem"); if (m) m.textContent = memoriaTexto;
+    }
+  };
+
+  // ---------- Detalles ----------
+  function moverAguja() {
+    const lista = document.querySelector("#lista .fmix"); if (!lista) return;
+    const ag = lista.querySelector(".aguja-rel"), sel = lista.querySelector(".mfila.sel");
+    if (!sel) { ag.style.opacity = 0; agujaPrevia = null; return; }
+    const destino = sel.offsetTop + sel.offsetHeight / 2;
+    ag.style.transition = "none"; ag.style.top = (agujaPrevia ?? 0) + "px"; ag.style.opacity = 1;
+    ag.getBoundingClientRect(); ag.style.transition = "";
+    requestAnimationFrame(() => { ag.style.top = destino + "px"; });
+    agujaPrevia = destino;
+  }
+  function ajustarNombres() {
+    const ajustar = () => document.querySelectorAll(".mfila .num").forEach(el => {
+      let fs = 26; el.style.fontSize = fs + "px";
+      while (el.scrollWidth > el.clientWidth + 1 && fs > 17) { fs -= 1; el.style.fontSize = fs + "px"; }
+    });
+    ajustar();
+    if (document.fonts) document.fonts.ready.then(ajustar);
+  }
+
+  // El nombre del relato elegido (pantalla 3) también se achica para entrar en una línea
+
+  // ======================= Arranque =======================
+  // Parámetros para probar diseño: ?fuente=Nombre+de+Google+Fonts  ?eq=BOC  ?demo
+  const P = new URLSearchParams(location.search);
+  if (P.get("fuente")) {
+    const fam = P.get("fuente");
+    const l = document.createElement("link"); l.rel = "stylesheet";
+    // sin pedir pesos: algunas fuentes solo tienen uno y el pedido fallaría
+    l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fam).replace(/%20/g, "+")}&display=swap`;
+    document.head.appendChild(l);
+    document.documentElement.style.setProperty("--chica", `"${fam}", monospace`);
+  }
+  fetch("logo.svg").then(r => r.text()).catch(() => "").then(svg => {
+    LOGO = `<div class="logo" role="img" aria-label="Relator del Pueblo">${svg}</div>`;
+    const eq = P.get("eq");
+    banner();
+    inicio();
+    // Por si el navegador intenta correr el visor (por ejemplo al enfocar un campo), lo volvemos a su lugar
+    const visor = document.querySelector(".visor");
+    visor.addEventListener("scroll", () => { if (visor.scrollLeft) visor.scrollLeft = 0; });
+    if (eq && POR_COD[eq]) {
+      elegirEquipo(eq, true);
+      requestAnimationFrame(() => dialCtl.centrarEn(eq));
+      if (P.get("demo") === "fin") {   // muestra la pantalla de "¡Sincronizado!" sin usar el micrófono (para probar el diseño)
+        elegirRelato(Number(P.get("i") || 0));
+        ui.mostrarFin(true, "¡Sincronizado! El relato venía <strong>12,4 s</strong> adelantado.");
+      } else if (P.get("demo") !== null) {   // muestra un relato elegido sin cargar el reproductor
+        elegirRelato(1, true); zonaLista(); ui.memoria({ adelanto: 12.4, n: 2 });
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>

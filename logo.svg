@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 160" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Relator del Pueblo: micrófono antiguo de radio, celeste y blanco, con RDP en dorado (el sol de la bandera) -->
+  <defs>
+    <clipPath id="cabeza"><rect x="30" y="8" width="60" height="80" rx="30"/></clipPath>
+  </defs>
+
+  <!-- sombra corrida, como una segunda tinta -->
+  <g transform="translate(5 4)" fill="#1b2a41" stroke="#1b2a41" opacity=".35">
+    <rect x="30" y="8" width="60" height="80" rx="30"/>
+    <path d="M24 48 V62 Q24 98 60 98 Q96 98 96 62 V48" stroke-width="7" fill="none"/>
+    <rect x="54" y="98" width="12" height="32"/>
+    <path d="M30 150 L35 138 Q60 128 85 138 L90 150 Z"/>
+  </g>
+
+  <!-- cabeza: franjas celeste, blanca, celeste -->
+  <g clip-path="url(#cabeza)">
+    <rect x="30" y="8" width="60" height="28" fill="#74acdf"/>
+    <rect x="30" y="36" width="60" height="24" fill="#ffffff"/>
+    <rect x="30" y="60" width="60" height="28" fill="#74acdf"/>
+    <!-- rejilla -->
+    <path d="M39 8 V36 M45 8 V36 M51 8 V36 M57 8 V36 M63 8 V36 M69 8 V36 M75 8 V36 M81 8 V36 M39 60 V88 M45 60 V88 M51 60 V88 M57 60 V88 M63 60 V88 M69 60 V88 M75 60 V88 M81 60 V88" stroke="#1b2a41" stroke-width="1.6" opacity=".28"/>
+    <!-- brillo del metal -->
+    <path d="M38 26 Q38 16 47 12" stroke="#ffffff" stroke-width="4" opacity=".85"/>
+  </g>
+  <!-- RDP en dorado, el color del sol -->
+  <text x="60.5" y="55.5" text-anchor="middle" font-family="Barlow Condensed, 'Arial Narrow', sans-serif" font-weight="800" font-size="21" letter-spacing="1.5" fill="#c48a00">RDP</text>
+  <rect x="30" y="8" width="60" height="80" rx="30" stroke="#1b2a41" stroke-width="3.2"/>
+  <path d="M30 36 H90 M30 60 H90" stroke="#1b2a41" stroke-width="2.4"/>
+
+  <!-- horquilla con perillas -->
+  <path d="M24 48 V62 Q24 98 60 98 Q96 98 96 62 V48" stroke="#1b2a41" stroke-width="7"/>
+  <path d="M24 48 V62 Q24 98 60 98 Q96 98 96 62 V48" stroke="#dfe9f3" stroke-width="3"/>
+  <circle cx="24" cy="48" r="6.5" fill="#ffffff" stroke="#1b2a41" stroke-width="3"/>
+  <circle cx="96" cy="48" r="6.5" fill="#ffffff" stroke="#1b2a41" stroke-width="3"/>
+
+  <!-- pie -->
+  <rect x="54" y="98" width="12" height="32" fill="#74acdf" stroke="#1b2a41" stroke-width="3"/>
+  <path d="M30 150 L35 138 Q60 128 85 138 L90 150 Z" fill="#ffffff" stroke="#1b2a41" stroke-width="3"/>
+  <path d="M42 139 Q60 133 78 139" stroke="#74acdf" stroke-width="2.4"/>
+</svg>
