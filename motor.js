@@ -125,13 +125,14 @@
     Busca los mismos jugadores nombrados en el mismo orden, en la tele y en el relato, con el mismo
     desfase X (±2,5 s) y sin grandes huecos entre uno y otro. Es lo que más confianza da:
       3 o más jugadores distintos encadenados -> 100 % (confianza alta)
-      2 encadenados -> 66 % (media; solo vale si alguna otra palabra coincide en el mismo X)
+      2 encadenados -> 66 % (media)
       1 -> no alcanza
     Si hay otra cadena igual de larga con un X distinto, no se decide (podría ser casualidad).
   */
   function estimarCadenas(tele, relato, opciones) {
     opciones = opciones || {};
-    const TOL = 2.5, HUECO = 15;
+    // Cada relator nombra al jugador en un momento un poco distinto: se toleran 3,5 s de diferencia
+    const TOL = 3.5, HUECO = 15;
     const A = tele.filter(x => x.jugador), B = relato.filter(x => x.jugador);
     const pares = [];
     for (const a of A) for (const b of B) {
@@ -176,7 +177,7 @@
 
     let confianza = "baja";
     if (mejor.d >= 3 && segundo < mejor.d) confianza = "alta";
-    else if (mejor.d === 2 && segundo < 2 && extra.size >= 1) confianza = "media";
+    else if (mejor.d === 2 && segundo < 2) confianza = "media";        // 2 jugadores seguidos y ninguna otra cadena igual
     const porcentaje = mejor.d >= 3 ? 100 : mejor.d === 2 ? 66 : 33;
     return {
       ok: confianza !== "baja", X: mejor.X, confianza, porcentaje, apoyo: mejor.d, segundo, extra: extra.size,

@@ -628,7 +628,9 @@
       return `<br><small>Jugadores en el mismo orden: ${esc(r.palabras.join(" → "))} · coincidencia ${r.porcentaje}%</small>`;
     if (r && r.ok) return `<br><small>Palabras que coincidieron: ${esc(r.palabras.slice(0, 6).join(", "))} · confianza ${r.confianza}</small>`;
     const j = l => [...new Set(l.filter(x => x.jugador).map(x => x.jugador))].slice(0, 8).join(", ") || "ninguno";
-    return `<br><small>Jugadores que reconocí · en la tele: ${esc(j(tele))} · en el relato: ${esc(j(relato))}</small>`;
+    const intento = r && r.metodo === "nombres" && r.palabras && r.palabras.length
+      ? ` · mejor intento: ${esc(r.palabras.join(" → "))}${r.segundo >= r.apoyo ? " (había otra cadena igual en otro momento)" : ""}` : "";
+    return `<br><small>Jugadores que reconocí · en la tele: ${esc(j(tele))} · en el relato: ${esc(j(relato))}${intento}</small>`;
   }
 
   // ======================= Sincronización =======================
@@ -785,7 +787,7 @@
         ui.fin(false, (nivelBajo
           ? "La tele se escuchó muy bajo. <strong>Subí el volumen de la tele</strong>, acercá el celu y probá de nuevo."
           : "No encontré la misma jugada en la tele y en el relato. Probá de nuevo en un momento con acción (no en una pausa del partido).")
-          + explicar(null, tele, relato));
+          + explicar(r, tele, relato));
         return;
       }
 
@@ -907,7 +909,7 @@
       }
 
       if (!r.ok) {
-        ui.fin(false, "No encontré coincidencias claras entre la tele y el relato. Puede que el relato vaya <strong>muy atrasado</strong>, que el audio se haya escuchado mal, o que estén en una pausa del partido. Probá de nuevo en una jugada con acción." + explicar(null, tele, relato));
+        ui.fin(false, "No encontré coincidencias claras entre la tele y el relato. Puede que el relato vaya <strong>muy atrasado</strong>, que el audio se haya escuchado mal, o que estén en una pausa del partido. Probá de nuevo en una jugada con acción." + explicar(r, tele, relato));
         await rep.play();
         return;
       }
