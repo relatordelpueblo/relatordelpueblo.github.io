@@ -460,7 +460,7 @@
       <div class="acerca">
         <p>Relator del Pueblo es un proyecto personal, hecho por una sola persona con la ayuda de Claude Code, una herramienta de inteligencia artificial.</p>
         <p>Es libre, gratuito y de código abierto: cualquiera puede usarlo, revisarlo y mejorarlo.</p>
-        <p>No usa servidores propios ni pide cuentas. Todo pasa en tu teléfono o computadora: el micrófono se usa solo mientras sincronizás, lo que escucha se procesa ahí mismo y se descarta, nunca se guarda ni se envía a ningún lado. Mientras escuchás una radio, la app recuerda sus últimos cinco minutos para encontrar la jugada al sincronizar; quedan solo en la memoria del dispositivo y se borran al cerrarla. Al sincronizar durante un partido, tu dispositivo consulta a ESPN la lista pública de jugadas de ese partido: no se envía ningún dato tuyo, solo se pide esa lista. Tus preferencias quedan guardadas solo en tu dispositivo.</p>
+        <p>No usa servidores propios ni pide cuentas. Todo pasa en tu teléfono o computadora: el micrófono se usa solo mientras sincronizás (con relatos de YouTube escucha la tele y también el relato por el parlante), lo que escucha se procesa ahí mismo y se descarta, nunca se guarda ni se envía a ningún lado. Mientras escuchás una radio, la app recuerda sus últimos cinco minutos para encontrar la jugada al sincronizar; quedan solo en la memoria del dispositivo y se borran al cerrarla. Al sincronizar durante un partido, tu dispositivo consulta a ESPN la lista pública de jugadas de ese partido: no se envía ningún dato tuyo, solo se pide esa lista. Tus preferencias quedan guardadas solo en tu dispositivo.</p>
         <p>La inteligencia artificial viene incluida en la app: la primera vez que sincronizás se descarga desde acá mismo (unos 250 MB, conviene usar wifi) y queda guardada en tu dispositivo. Los relatos llegan directo desde cada radio o desde YouTube. La app no está afiliada a ningún club, radio ni canal de televisión.</p>
       </div></details>`;
   // Al abrir el pie, la pantalla se desliza sola hasta mostrar el texto entero
@@ -999,7 +999,11 @@
   // Lo que el asistente de sync.js le va contando a la pantalla
   const ui = {
     // Nombres de las etapas que se muestran arriba (null = las del método clásico)
-    pasos(lista, afiches) { etiquetasPasos = lista; afichesPasos = afiches || null; },
+    pasos(lista, afiches) {
+      etiquetasPasos = lista; afichesPasos = afiches || null;
+      const p = $("asPasos");   // si el asistente ya está en pantalla, se actualizan los nombres de las etapas
+      if (p) p.innerHTML = (etiquetasPasos || ["1 · Tele", "2 · Relato", "3 · Comparar"]).map(t => `<div>${t}</div>`).join("");
+    },
     paso(n, texto, propio) {
       zonaAsistente(); marcarPaso(n);
       $("asMsg").textContent = texto;
@@ -1062,11 +1066,17 @@
     },
     // Al volver a entrar: ya se aplicó el retraso recordado para esta radio y esta forma de ver el partido,
     // así que se muestra directamente como sincronizado (con el ajuste fino y la opción de sincronizar de nuevo)
-    recordado(adelanto) {
+    // motivo: "memoria" (retraso recordado de este relato), "ubicada" (la radio se ubicó sola en las jugadas
+    // del partido + el atraso de tu tele medido antes) o "youtube" (relato de YouTube medido antes en este partido)
+    recordado(adelanto, motivo) {
       const seg = (Math.round(Math.abs(adelanto) * 10) / 10).toLocaleString("es-AR");
+      const cuanto = `<strong>${seg} s</strong> ${adelanto >= 0 ? "más tarde" : "más temprano"}`;
+      const texto = motivo === "ubicada" ? `Ubiqué la radio en las jugadas del partido y usé el atraso de tu tele que medí antes: la radio suena ${cuanto}.`
+        : motivo === "youtube" ? `Usé lo que medí antes de este relato y de tu tele: el relato suena ${cuanto}.`
+        : `Usé el retraso que recordaba para este relato y tu tele: suena ${cuanto}.`;
       ajusteTotal = 0;
       $("zona").innerHTML = `
-        <div class="listo"><div class="t" id="listoTitulo">¡Sincronizado!</div><div class="s">Usé el retraso que recordaba para esta radio y tu tele: la radio suena <strong>${seg} s</strong> más tarde.<small>Si no coincide con la imagen, ajustalo con los botones o volvé a sincronizar.</small></div></div>
+        <div class="listo"><div class="t" id="listoTitulo">¡Sincronizado!</div><div class="s">${texto}<small>Si no coincide con la imagen, ajustalo con los botones o volvé a sincronizar.</small></div></div>
         <div class="desplegar">${ajusteHTML()}</div>
         <div class="mem" id="mem">${esc(memoriaTexto)}</div>
         <button class="sync chica" id="otraVez" type="button">Volver a sincronizar</button>

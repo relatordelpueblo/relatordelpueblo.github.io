@@ -21,13 +21,17 @@ Así sabe cuánto atrasada viene la tele y cuánto el relato, y ajusta el retras
 2. Indicá cómo ves el partido (cable, satelital, streaming…).
 3. Poné play al relato y, con la tele con volumen, tocá **SINCRONIZAR**.
    - **Radios:** no hay que hacer nada más. Mientras la radio suena, la app recuerda sus últimos
-     cinco minutos (leídos directo de internet, limpios). Al sincronizar, la radio se calla sola
-     unos 40 segundos mientras el micrófono escucha la tele; después vuelve a sonar mientras la app
-     espera los datos del partido (hasta 2 minutos) y se ajusta sola.
+     cinco minutos (leídos directo de internet, limpios) y, durante el partido, la va ubicando sola en
+     las jugadas. Al sincronizar, la radio se calla mientras el micrófono escucha la tele (hasta 2
+     minutos) y se ajusta sola.
+   - **La app recuerda el atraso de tu tele** (por forma de verla: cable, streaming, satelital y canal).
+     Si ya lo midió durante el partido, la próxima radio que elijas se sincroniza sola, sin micrófono.
+   - **YouTube** (el navegador no deja leer su audio): la app escucha la tele con el relato en silencio y
+     después te pide silenciar la tele para escuchar el relato por el parlante del celu (sin auriculares)
+     uno o dos minutos. Si ya conocía el atraso de tu tele, solo hace lo segundo. Si el relator ve el
+     partido con más demora que vos, la app te lo dice (un vivo no se puede adelantar).
    - Si ESPN no tiene las jugadas de ese partido (o es el entretiempo), la IA compara directamente
-     la tele con lo que guardó de la radio.
-   - **YouTube** (no deja leer su audio): la app te guía en 3 pasos (escuchar la tele, silenciarla
-     para escuchar el relato por el parlante y, si hace falta, volver a subirla).
+     la tele con el relato.
 4. Silenciá la tele y disfrutá. Si queda un poquito corrido, usá las teclas ◀◀ / ▶▶ que aparecen
    después de sincronizar (medio segundo por toque).
 

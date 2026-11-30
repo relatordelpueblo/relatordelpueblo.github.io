@@ -315,7 +315,8 @@
           const n = normalizar(candidatas[i]);
           if (!N.ignorar.has(n)) jugador = buscarJugador(n, N);
         }
-        if (jugador && !vistos.has(jugador)) { vistos.add(jugador); out.push({ w, jugador, texto: p.text }); }
+        const equipo = (p.text.slice(m.index + m[0].length).match(/^([^)]+)\)/) || [])[1] || null;
+        if (jugador && !vistos.has(jugador)) { vistos.add(jugador); out.push({ w, jugador, equipo, texto: p.text }); }
       }
     }
     return out.sort((a, b) => a.w - b.w);
@@ -330,12 +331,15 @@
     contra una lista exacta (ESPN) en vez de contra el otro relato: por eso funciona aunque la tele y la
     radio digan cosas distintas.
     opciones: rango [Dmin, Dmax] donde puede estar D, minimo (coincidencias para darlo por bueno) y
-    margen (cuántas más que el mejor desfase alternativo, a más de 4 s).
+    margen (cuántas más que el mejor desfase alternativo, a más de 4 s; 2 si no se dice).
+    Además, con menos de 8 coincidencias tienen que aparecer jugadores de los dos equipos (o 3 más que el
+    mejor alternativo): los mismos jugadores de un equipo tocándose la pelota una y otra vez (como
+    Blanco → Villa por la izquierda) pueden armar una cadena falsa en otro momento del partido.
   */
   function anclar(menciones, jugadas, opciones) {
     opciones = opciones || {};
     const [dmin, dmax] = opciones.rango || [-Infinity, Infinity];
-    const TOL = opciones.tol || 1.5, minimo = opciones.minimo || 4, margen = opciones.margen || 2;
+    const TOL = opciones.tol || 1.5, minimo = opciones.minimo || 4, margen = opciones.margen;
     const ms = (menciones || []).filter(m => m.jugador);
     const porJugador = new Map();
     for (const j of jugadas || []) { if (!porJugador.has(j.jugador)) porJugador.set(j.jugador, []); porJugador.get(j.jugador).push(j); }
@@ -368,7 +372,8 @@
     // Desfase fino: la mediana de las diferencias de los pares que coinciden
     const ds = mejor.pares.map(p => p.m.t - p.j.w).sort((a, b) => a - b);
     const D = ds.length % 2 ? ds[(ds.length - 1) / 2] : (ds[ds.length / 2 - 1] + ds[ds.length / 2]) / 2;
-    const ok = n >= minimo && n >= segundo + margen;
+    const equipos = new Set(mejor.pares.map(p => p.j.equipo).filter(Boolean)).size;
+    const ok = n >= minimo && n >= segundo + (margen != null ? margen : 2) && (n >= 8 || equipos >= 2 || n >= segundo + 3);
     return {
       ok, D, n, segundo, confianza: ok ? "alta" : "baja", nombres: ms.length,
       pares: mejor.pares.sort((a, b) => a.m.t - b.m.t).map(p => ({ jugador: p.m.jugador, dicho: p.m.raw, t: p.m.t, w: p.j.w, texto: p.j.texto }))
