@@ -536,8 +536,11 @@
     s.memoriaAplicada = true;
     await esperar(1);
     s.ui.aviso(`Aplicando el retraso recordado (${fmt(adelanto)} s)…`);
-    await mover(s, -adelanto);
-    s.ui.aviso(`Retraso recordado aplicado: ${fmt(adelanto)} s. Si no coincide, tocá SINCRONIZAR.`);
+    await mover(s, -adelanto, { interrumpible: true });
+    if (sesion !== s) return;
+    // Ya quedó sincronizado con lo que se recordaba: se muestra así (con el ajuste fino y "volver a sincronizar")
+    if (s.ui.recordado && !s.cancelar) s.ui.recordado(adelanto);
+    else s.ui.aviso(`Retraso recordado aplicado: ${fmt(adelanto)} s. Si no coincide, tocá SINCRONIZAR.`);
   }
 
   function desmontar() {
@@ -573,9 +576,15 @@
     }
     if (delta < 0) {
       rep.pause();
-      await esperar(-delta);
-      s.retenido -= delta;
-      await rep.play();
+      // Si mientras tanto empieza una sincronización (que vuelve a poner play), la pausa se corta ahí y
+      // se anota solo lo que de verdad duró (si no, la memoria de retrasos quedaría mal).
+      const inicio = ahora();
+      while (ahora() - inicio < -delta) {
+        if (opciones.interrumpible && s.cancelar) break;
+        await esperar(Math.min(0.1, -delta - (ahora() - inicio)));
+      }
+      s.retenido += Math.min(-delta, ahora() - inicio);
+      if (!(opciones.interrumpible && s.cancelar)) await rep.play();
       return 0;
     }
     // En vivo no se puede saltar hacia adelante, pero si hay audio guardado por delante
@@ -836,8 +845,26 @@
       }
       const intentarRadio = () => { if (!(anclaRadio && anclaRadio.ok)) anclaRadio = M.anclar(relato, jugadas, { rango: rangoRadio, minimo: 4, margen: 2 }); };
       const intentarTele = () => { anclaTele = M.anclar(tele, jugadas, { rango: rangoTele, minimo: 4, margen: 2 }); };
-      let ventanasRadio = 0, avisado = false;
+      let ventanasRadio = 0;
       const teleOk = () => anclaTele && anclaTele.ok, radioOk = () => anclaRadio && anclaRadio.ok;
+      // Cuenta en pantalla qué está haciendo (para que no parezca colgada mientras la IA trabaja)
+      let ultimoAviso = 0, textoAviso = "";
+      const avisarEstado = (forzar) => {
+        if (!pararTele || (!forzar && ahora() - ultimoAviso < 3)) return;
+        ultimoAviso = ahora();
+        const reloj = x => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+        let t, avance;
+        if (teleOk() && radioOk()) { t = "¡Listo! Ya ubiqué la tele y la radio."; avance = .97; }
+        else if (teleOk()) {
+          t = `Ya ubiqué la tele. Ahora ubico la radio (ya suena de nuevo): reviso el pedazo ${Math.max(1, ventanasRadio)} de 30 segundos` +
+            (anclaRadio && anclaRadio.n ? ` · ${anclaRadio.n} ${anclaRadio.n === 1 ? "jugada coincide" : "jugadas coinciden"}` : "") + "…";
+          avance = .6 + .37 * Math.min(1, ventanasRadio / 8);
+        } else {
+          t = `Ya escuché la tele. Espero que el partido publique esas jugadas (suele tardar 1 o 2 minutos)… ${reloj(ahora() - finTele)}`;
+          avance = .6 + .37 * Math.min(1, (ahora() - finTele) / 150);
+        }
+        if (t !== textoAviso) { textoAviso = t; ui.paso(2, t, [avance, .97]); }
+      };
 
       for (;;) {
         chequear();
@@ -848,14 +875,9 @@
           chequear();
         }
         // Tele ubicada: no hace falta escucharla más
-        if (teleOk() && !pararTele) dejarDeEscuchar();
-        if (pararTele && !avisado) {
-          avisado = true;
-          ui.paso(2, teleOk()
-            ? (radioOk() ? "¡Listo! Ya ubiqué la tele y la radio." : "Ya ubiqué la tele. Ahora ubico la radio… (la radio ya suena de nuevo)")
-            : "Ya escuché la tele. Espero que el partido publique esas jugadas: puede tardar hasta 2 minutos. Mientras tanto, la radio sigue sonando.", [.6, .97, true]);
-        }
+        if (teleOk() && !pararTele) { dejarDeEscuchar(); avisarEstado(true); }
         if (teleOk() && radioOk()) break;
+        avisarEstado();
         // 1) Lo que se grabó de la tele, apenas está
         if (trozos.length) {
           const t = trozos.shift();
@@ -868,14 +890,15 @@
           intentarTele();
           continue;
         }
-        // 2) La radio, mientras no esté ubicada (hasta 10 pedazos = 5 minutos)
-        if (!radioOk() && ventanasRadio < 10) {
+        // 2) La radio, mientras no esté ubicada (hasta 12 pedazos = 6 minutos)
+        if (!radioOk() && ventanasRadio < 12) {
           const v = proximaVentana();
           if (v) {
             hechos.push([v.a, v.b]);
             const rec = cap.recorte(v.a, v.b);
             if (rec && rec.audio.length >= 20 * 16000) {
               ventanasRadio++;
+              avisarEstado(true);
               await iaLista; chequear();
               const rr = await ia.transcribir(rec.audio);
               chequear();
@@ -889,8 +912,10 @@
         // 3) Mientras se escucha la tele, se espera el próximo pedazo
         if (grabando) { await new Promise(res => { avisar = res; setTimeout(res, 1000); }); continue; }
         // 4) Ya se escuchó la tele (2 minutos): la radio vuelve a sonar y se esperan las últimas jugadas
-        if (!pararTele) { dejarDeEscuchar(); continue; }
-        if (ahora() - finTele > 150) break;
+        if (!pararTele) { dejarDeEscuchar(); avisarEstado(true); continue; }
+        // Tele sin ubicar: se esperan las jugadas hasta 2,5 min. Tele ubicada: la radio (que ya suena) puede
+        // necesitar más pedazos, sobre todo si recién empezó a sonar o está en tanda: hasta 5 min.
+        if (ahora() - finTele > (teleOk() ? 300 : 150) || (teleOk() && ventanasRadio >= 12)) break;
         await esperar(1);
       }
       dejarDeEscuchar();
