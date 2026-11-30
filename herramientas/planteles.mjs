@@ -2,8 +2,8 @@
   Relator del Pueblo — Planteles y formaciones.
 
   Lo ejecuta GitHub (ver .github/workflows/planteles.yml) cada media hora. Consulta la información
-  pública de ESPN y arma el archivo planteles.json, que la app lee desde su propia página. Así los
-  celulares de los usuarios no se conectan a ningún sitio de fútbol.
+  pública de ESPN y arma el archivo planteles.json, que la app lee desde su propia página. (Las jugadas
+  en vivo, en cambio, las pide cada dispositivo al sincronizar: tienen que llegar al momento; ver sync.js.)
 
   planteles.json tiene:
     clubes:   el plantel completo de cada club de la app (apellidos), por código (BOC, RIV, ...)
@@ -100,7 +100,7 @@ async function main() {
           }
           lados.push(lado);
         }
-        partidos.push({ inicio: ev.date, torneo, equipos: lados });
+        partidos.push({ id: ev.id, inicio: ev.date, torneo, equipos: lados });   // id: para pedir las jugadas en vivo
       }
     }
   }

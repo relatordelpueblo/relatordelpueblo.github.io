@@ -3,14 +3,16 @@
 Mirá el partido en la tele y escuchá **el relato que vos quieras** (radio partidaria,
 periodista, canal de YouTube) **sincronizado con la imagen**.
 
-Una IA escucha unos segundos de la tele, busca esa misma jugada en el relato elegido
-(por los nombres de los jugadores y lo que dicen los relatores) y ajusta el
-retraso para que el "¡GOOOL!" llegue justo con la imagen.
+Una IA escucha unos segundos de la tele y del relato, reconoce a qué jugadores nombran y los ubica
+en la lista de jugadas del partido que publica ESPN (cada pase, con el jugador y la hora exacta).
+Así sabe cuánto atrasada viene la tele y cuánto el relato, y ajusta el retraso para que el
+"¡GOOOL!" llegue justo con la imagen.
 
 - **Gratis y libre** (licencia GPL-3.0). Cualquiera puede usarla, copiarla y mejorarla.
 - **Sin servidores.** La IA (Whisper) corre dentro del navegador de cada usuario.
   Nada se graba ni se envía a ningún lado (los últimos minutos de la radio quedan solo en la
-  memoria del dispositivo mientras la escuchás).
+  memoria del dispositivo mientras la escuchás). Al sincronizar durante un partido, el dispositivo
+  le pide a ESPN la lista pública de jugadas de ese partido; no se manda ningún dato del usuario.
 - **Recuerda los retrasos** de cada relato en cada dispositivo, así cada vez hay que ajustar menos.
 
 ## Cómo se usa
@@ -19,8 +21,11 @@ retraso para que el "¡GOOOL!" llegue justo con la imagen.
 2. Indicá cómo ves el partido (cable, satelital, streaming…).
 3. Poné play al relato y, con la tele con volumen, tocá **SINCRONIZAR**.
    - **Radios:** no hay que hacer nada más. Mientras la radio suena, la app recuerda sus últimos
-     dos minutos y medio (leídos directo de internet, limpios). Al sincronizar, la radio se calla
-     sola, el micrófono escucha la tele unos 20 segundos y la IA busca esa jugada en lo que guardó.
+     cinco minutos (leídos directo de internet, limpios). Al sincronizar, la radio se calla sola
+     unos 40 segundos mientras el micrófono escucha la tele; después vuelve a sonar mientras la app
+     espera los datos del partido (hasta 2 minutos) y se ajusta sola.
+   - Si ESPN no tiene las jugadas de ese partido (o es el entretiempo), la IA compara directamente
+     la tele con lo que guardó de la radio.
    - **YouTube** (no deja leer su audio): la app te guía en 3 pasos (escuchar la tele, silenciarla
      para escuchar el relato por el parlante y, si hace falta, volver a subirla).
 4. Silenciá la tele y disfrutá. Si queda un poquito corrido, usá las teclas ◀◀ / ▶▶ que aparecen
@@ -37,20 +42,26 @@ la tele unos segundos.
 | `index.html` | La pantalla de la app |
 | `logo.svg` | El logo: micrófono antiguo celeste y blanco con RDP en dorado |
 | `relatos.js` | **La lista de equipos y relatos.** Es lo que más se actualiza; no hace falta saber programar para editarla |
-| `motor.js` | Compara las dos transcripciones y calcula el retraso |
+| `motor.js` | Ubica cada transcripción en las jugadas de ESPN (o compara las dos) y calcula el retraso |
 | `ia-worker.js` | Corre Whisper (reconocimiento de voz) en el navegador |
 | `sync.js` | Micrófono, reproductores (YouTube y radio), asistente de 3 pasos y memoria de retrasos |
 | `prueba.html` + `pruebas/` | Prueba la IA con dos grabaciones (`tv.wav` y `relato.wav`), sin micrófono |
 | `planteles.json` | Planteles de los clubes y formaciones del día. **Se actualiza solo** cada media hora |
-| `herramientas/planteles.mjs` + `.github/workflows/planteles.yml` | La tarea que arma `planteles.json` con la información pública de ESPN. La ejecuta GitHub gratis; los celulares no se conectan a ESPN |
+| `herramientas/planteles.mjs` + `.github/workflows/planteles.yml` | La tarea que arma `planteles.json` con la información pública de ESPN. La ejecuta GitHub gratis |
 
-### Cómo usa la app los planteles
+### Cómo usa la app los planteles y las jugadas de ESPN
 
 La IA a veces escribe mal los apellidos ("Mancusso", "Piobi"). Con la lista de jugadores del partido,
-la app los reconoce igual y busca **cadenas de jugadores**: los mismos nombres en el mismo orden en la
-tele y en el relato ("Piovi → Burgos → Mancuso"). Tres jugadores encadenados con el mismo desfase dan
-100 % de coincidencia; dos, 66 % (y necesitan alguna otra palabra que lo confirme); uno solo no alcanza.
-Los nombres de los equipos se ignoran: los dos relatores los dicen todo el tiempo.
+la app los reconoce igual.
+
+Durante el partido, ESPN publica cada jugada (pases, laterales, faltas, remates) con el jugador y la
+hora real exacta, alrededor de un minuto después. La app busca la **cadena de jugadores** que nombró
+cada relator ("Blanco → Paredes → Villa") en esa lista: la tele y la radio se ubican cada una por su
+lado, así no importa que sean dos relatores que dicen cosas distintas. En pruebas con una radio real,
+el error mediano fue de medio segundo.
+
+Si no hay jugadas de ESPN, la app compara la tele con el relato directamente: los mismos nombres en el
+mismo orden en los dos. Los nombres de los equipos se ignoran: los relatores los dicen todo el tiempo.
 
 ## Probarlo en tu computadora
 

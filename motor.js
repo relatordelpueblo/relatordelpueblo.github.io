@@ -289,7 +289,93 @@
     return { ok: confianza !== "baja", X, confianza, apoyo, palabras, puntaje: mejor.s, segundo: segundo.s, ratio, pares: pares.length };
   }
 
-  const api = { normalizar, tokenizar, estimar, estimarCadenas, prepararNombres, parecidas, sonido };
+  // ---------------- Jugadas de ESPN ----------------
+  /*
+    ESPN publica cada jugada del partido (pase, lateral, falta, remate…) con el jugador y la hora real
+    en que pasó ("wallclock", al segundo). Ejemplos de texto:
+      "Lautaro Blanco (Boca Juniors) Pass at 15'"   "Foul by Mateo Pérez Curci (Independiente)."
+    Se toma el nombre que está justo antes de "(equipo)" y se lo reconoce con la lista de jugadores (N).
+    Devuelve [{ w (hora real, en segundos), jugador, texto }] ordenadas por hora.
+  */
+  const NOMBRE_ANTES_DE_EQUIPO = /((?:[A-ZÁÉÍÓÚÑÜ][\p{L}'’.-]*\s+)*[A-ZÁÉÍÓÚÑÜ][\p{L}'’.-]*)\s*\(/gu;
+  function marcarJugadas(items, N) {
+    const out = [];
+    if (!N) return out;
+    for (const p of items || []) {
+      if (!p || !p.wallclock || !p.text) continue;
+      const w = Date.parse(p.wallclock) / 1000;
+      if (!isFinite(w)) continue;
+      const vistos = new Set();
+      for (const m of p.text.matchAll(NOMBRE_ANTES_DE_EQUIPO)) {
+        const palabras = m[1].trim().split(/\s+/);
+        // el nombre de pila no cuenta (salvo jugadores de un solo nombre, como "Murilo")
+        const candidatas = palabras.length > 1 ? palabras.slice(1) : palabras;
+        let jugador = null;
+        for (let i = candidatas.length - 1; i >= 0 && !jugador; i--) {
+          const n = normalizar(candidatas[i]);
+          if (!N.ignorar.has(n)) jugador = buscarJugador(n, N);
+        }
+        if (jugador && !vistos.has(jugador)) { vistos.add(jugador); out.push({ w, jugador, texto: p.text }); }
+      }
+    }
+    return out.sort((a, b) => a.w - b.w);
+  }
+
+  /*
+    ANCLAR una transcripción (de la tele o de la radio) a las jugadas de ESPN.
+      menciones: lo que devuelve tokenizar() (t = hora o posición de cada palabra; importan las que son jugadores)
+      jugadas:   lo que devuelve marcarJugadas() (w = hora real de cada jugada)
+    Busca el desfase D = t - w en el que más jugadores nombrados coinciden con una jugada de ese mismo
+    jugador (±1,5 s). Cada jugada y cada nombre cuentan una sola vez. Es la "cadena de jugadores", pero
+    contra una lista exacta (ESPN) en vez de contra el otro relato: por eso funciona aunque la tele y la
+    radio digan cosas distintas.
+    opciones: rango [Dmin, Dmax] donde puede estar D, minimo (coincidencias para darlo por bueno) y
+    margen (cuántas más que el mejor desfase alternativo, a más de 4 s).
+  */
+  function anclar(menciones, jugadas, opciones) {
+    opciones = opciones || {};
+    const [dmin, dmax] = opciones.rango || [-Infinity, Infinity];
+    const TOL = opciones.tol || 1.5, minimo = opciones.minimo || 4, margen = opciones.margen || 2;
+    const ms = (menciones || []).filter(m => m.jugador);
+    const porJugador = new Map();
+    for (const j of jugadas || []) { if (!porJugador.has(j.jugador)) porJugador.set(j.jugador, []); porJugador.get(j.jugador).push(j); }
+    const candidatos = new Set();
+    for (const m of ms) for (const j of porJugador.get(m.jugador) || []) {
+      const d = m.t - j.w;
+      if (d >= dmin && d <= dmax) candidatos.add(Math.round(d * 2) / 2);
+    }
+    const coincidencias = (D) => {
+      const usadas = new Set(), pares = [];
+      for (const m of ms) {
+        let mejor = null, dist = TOL + 1e-9;
+        for (const j of porJugador.get(m.jugador) || []) {
+          if (usadas.has(j)) continue;
+          const e = Math.abs(m.t - j.w - D);
+          if (e <= dist) { dist = e; mejor = j; }
+        }
+        if (mejor) { usadas.add(mejor); pares.push({ m, j: mejor }); }
+      }
+      return pares;
+    };
+    const res = [];
+    for (const D of candidatos) res.push({ D, pares: coincidencias(D) });
+    res.sort((a, b) => b.pares.length - a.pares.length || a.D - b.D);
+    const vacio = { ok: false, D: null, n: 0, segundo: 0, confianza: "baja", pares: [], nombres: ms.length };
+    if (!res.length || !res[0].pares.length) return vacio;
+    const mejor = res[0], n = mejor.pares.length;
+    const lejos = res.find(r => Math.abs(r.D - mejor.D) > 4);
+    const segundo = lejos ? lejos.pares.length : 0;
+    // Desfase fino: la mediana de las diferencias de los pares que coinciden
+    const ds = mejor.pares.map(p => p.m.t - p.j.w).sort((a, b) => a - b);
+    const D = ds.length % 2 ? ds[(ds.length - 1) / 2] : (ds[ds.length / 2 - 1] + ds[ds.length / 2]) / 2;
+    const ok = n >= minimo && n >= segundo + margen;
+    return {
+      ok, D, n, segundo, confianza: ok ? "alta" : "baja", nombres: ms.length,
+      pares: mejor.pares.sort((a, b) => a.m.t - b.m.t).map(p => ({ jugador: p.m.jugador, dicho: p.m.raw, t: p.m.t, w: p.j.w, texto: p.j.texto }))
+    };
+  }
+
+  const api = { normalizar, tokenizar, estimar, estimarCadenas, prepararNombres, parecidas, sonido, marcarJugadas, anclar };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else raiz.RPTMotor = api;
 })(typeof window !== "undefined" ? window : globalThis);

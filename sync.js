@@ -3,8 +3,14 @@
 
   Cómo funciona (resumen para quien quiera mejorarlo):
 
-  MÉTODO DIRECTO (radios): un solo toque, sin pasos.
-    Mientras la radio suena, la app guarda en memoria sus últimos ~150 s, leídos directo de
+  MÉTODO ESPN (radios, en partidos que ESPN publica jugada por jugada): un solo toque.
+    La tele y la radio no se comparan entre sí (son dos relatores distintos que dicen cosas
+    distintas): cada una se compara contra la lista de jugadas de ESPN, que trae cada pase,
+    lateral o falta con el jugador y la hora real exacta. Así se sabe cuánto atrasada viene la
+    tele y cuánto la radio. Ver sincronizarESPN().
+
+  MÉTODO DIRECTO (radios, cuando no hay datos de ESPN): un solo toque, sin pasos.
+    Mientras la radio suena, la app guarda en memoria sus últimos ~5 min, leídos directo de
     internet (limpios). Al sincronizar, la radio se calla (sigue andando), el micrófono escucha
     la tele de a 20 s y la IA busca esa misma jugada en lo que guardó de la radio.
     Ver sincronizarDirecto().
@@ -206,21 +212,24 @@
 
   // ======================= Memoria corta del relato (radios) =======================
   /*
-    Mientras la radio suena, la app guarda los últimos ~150 s de su audio tal como llega por internet
+    Mientras la radio suena, la app guarda los últimos ~5 min de su audio tal como llega por internet
     (limpio, sin pasar por el parlante ni el micrófono). Al sincronizar busca ahí la jugada que escucha
     en la tele. Queda solo en la memoria del dispositivo: no se guarda en disco ni se envía a ningún lado,
     y se borra al cerrar el relato.
     Hace falta que la radio deje leer su audio (CORS) y que el navegador tenga captureStream
     (Chrome, Edge y los navegadores de Android). Si no se puede, se usa la sincronización clásica.
   */
-  const CAPTURA_SEG = 150;
+  // 5 minutos: ESPN publica cada jugada ~1 minuto después (a veces 2,5), así que para ubicar la radio
+  // en esas jugadas hace falta tener guardado su audio de hace unos minutos. Ocupa ~19 MB de memoria.
+  const CAPTURA_SEG = 300;
   const capturaPosible = () => typeof HTMLMediaElement !== "undefined" && "captureStream" in HTMLMediaElement.prototype;
 
   class CapturaRelato {
     constructor(audio) {
       this.a = audio; this.activa = true; this.tramos = []; this.ctx = null; this.pista = null; this.ultima = -1;
+      this.generacion = 0;   // cambia cada vez que la radio se reconecta (lo ubicado antes deja de valer)
       this.alSonar = () => this.conectar();
-      this.alVaciar = () => { this.tramos = []; this.ultima = -1; };   // al reconectar, la posición vuelve a 0
+      this.alVaciar = () => { this.tramos = []; this.ultima = -1; this.generacion++; };   // al reconectar, la posición vuelve a 0
       audio.addEventListener("playing", this.alSonar);
       audio.addEventListener("emptied", this.alVaciar);
     }
@@ -615,7 +624,86 @@
     if (!apellidos.length) return null;
     const N = M.prepararNombres(apellidos, ignorar);
     N.partido = partido ? partido.equipos.map(e => e.corto || e.nombre).join(" vs ") : null;
+    N.datos = partido || null;
     return N;
+  }
+
+  // ======================= Jugadas en vivo (ESPN) =======================
+  /*
+    Para el método ESPN, el dispositivo consulta directamente las jugadas que ESPN publica en vivo
+    (información pública). Solo pide las jugadas de ese partido: no manda ningún dato del usuario
+    (sin cookies ni "referer"). ESPN publica cada jugada ~1 minuto después (casi siempre antes de 2,5 min).
+    ESPN no es un servicio oficial para desarrolladores: si algún día cambia, se usa el método directo.
+  */
+  const ESPN_SITE = "https://site.api.espn.com/apis/site/v2/sports/soccer";
+  const ESPN_CORE = "https://sports.core.api.espn.com/v2/sports/soccer/leagues";
+  async function pedirJSON(url, seg) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), (seg || 8) * 1000);
+    try {
+      const r = await fetch(url, { signal: c.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+      return r.ok ? await r.json() : null;
+    } catch { return null; } finally { clearTimeout(t); }
+  }
+
+  class JugadasEnVivo {
+    constructor(torneo, id) { this.base = `${ESPN_CORE}/${torneo}/events/${id}/competitions/${id}/plays`; this.paginas = new Map(); }
+    // Trae las jugadas de los últimos ~10-15 minutos, de a páginas de 100 (las páginas llenas ya no cambian)
+    async actualizar() {
+      const cab = await pedirJSON(`${this.base}?limit=1`);
+      if (!cab || !(cab.count > 0)) return false;
+      const ultima = Math.ceil(cab.count / 100), resto = cab.count % 100;
+      const primera = Math.max(1, ultima - (resto && resto < 50 ? 2 : 1));
+      for (let p = primera; p <= ultima; p++) {
+        const ya = this.paginas.get(p);
+        if (ya && ya.length === 100) continue;
+        const j = await pedirJSON(`${this.base}?limit=100&page=${p}`);
+        if (j && Array.isArray(j.items)) this.paginas.set(p, j.items);
+      }
+      return this.paginas.size > 0;
+    }
+    items() { return [...this.paginas.keys()].sort((a, b) => a - b).flatMap(k => this.paginas.get(k)); }
+    // hora real (en segundos) de la última jugada publicada
+    ultimaHora() {
+      const it = this.items();
+      for (let i = it.length - 1; i >= 0; i--) { const w = Date.parse(it[i].wallclock); if (isFinite(w)) return w / 1000; }
+      return null;
+    }
+  }
+
+  // Número del partido en ESPN (planteles.json lo trae; si no, se busca en el fixture de ese torneo)
+  async function buscarEventoESPN(partido) {
+    const M = window.RPTMotor, ini = Date.parse(partido.inicio);
+    const nombres = (partido.equipos || []).map(e => M.normalizar(e.nombre)).filter(Boolean);
+    const dias = [...new Set([-3, 0, -27, 21].map(h => new Date(ini + h * 3600e3).toISOString().slice(0, 10).replace(/-/g, "")))];
+    for (const d of dias) {
+      const t = await pedirJSON(`${ESPN_SITE}/${partido.torneo}/scoreboard?dates=${d}`, 6);
+      for (const ev of (t && t.events) || []) {
+        const comp = ev.competitions && ev.competitions[0];
+        const eq = ((comp && comp.competitors) || []).map(c => M.normalizar(c.team && c.team.displayName));
+        const todos = nombres.length && nombres.every(n => eq.includes(n));
+        if (todos || (ev.date === partido.inicio && nombres.some(n => eq.includes(n)))) return ev.id;
+      }
+    }
+    return null;
+  }
+
+  // ¿Se puede usar el método ESPN? Hace falta el partido de hoy (planteles.json) y jugadas recientes
+  // publicadas (o sea, la pelota en juego: en el entretiempo o antes de empezar no hay).
+  async function prepararESPN(s) {
+    try {
+      const N = await nombresDelPartido(s.relato);
+      const partido = N && N.datos;
+      if (!partido || !partido.torneo || !N.sonidos.length) return null;
+      const ini = Date.parse(partido.inicio), ya = Date.now();
+      if (!(ya > ini - 15 * 60e3 && ya < ini + 4 * 3600e3)) return null;
+      const id = partido.id || await buscarEventoESPN(partido);
+      if (!id) return null;
+      const vivo = new JugadasEnVivo(partido.torneo, id);
+      if (!await vivo.actualizar()) return null;
+      const u = vivo.ultimaHora();
+      if (!u || ya / 1000 - u > 6 * 60) return null;
+      return { N, vivo };
+    } catch { return null; }
   }
   // Con planteles: cadenas de jugadores. Sin planteles: la comparación general de palabras.
   function comparar(tele, relato, N, opciones) {
@@ -634,11 +722,17 @@
   }
 
   // ======================= Sincronización =======================
-  // Radios que dejan leer su audio: método directo (un solo paso). YouTube y el resto: método clásico.
+  // Radios que dejan leer su audio: método ESPN si hay jugadas en vivo de ese partido; si no, el directo
+  // (los dos son un solo toque). YouTube y el resto: método clásico.
   async function sincronizar(ui) {
     const s = sesion;
     if (!s || s.cancelar) return;
     if (s.captura && s.captura.activa) {
+      const cancelar = s.cancelar = { cancelado: false };
+      if (ui.pasos) ui.pasos(["1 · Escuchar la tele", "2 · Buscar la jugada"], { 1: "OÍDO", 2: "UFFF" });
+      ui.paso(0, "Preparando…");
+      ia.asegurar((p, total) => ui.descarga(p, total)).catch(() => {});   // la IA se va cargando mientras tanto
+      const espnListo = Promise.race([prepararESPN(s), esperar(10).then(() => null)]);
       if (!s.captura.disponible()) {
         // Todavía no sonó nunca: se pone a andar sin sonido para empezar a guardar su audio
         try {
@@ -647,10 +741,205 @@
           for (let i = 0; i < 30 && s.captura.activa && !s.captura.disponible(); i++) await esperar(0.1);
         } catch {}
       }
-      if (sesion === s && s.captura.disponible()) return sincronizarDirecto(s, ui);
+      const espn = await espnListo;
+      if (cancelar.cancelado || sesion !== s) {
+        s.rep.silenciar(false); s.cancelar = null;
+        if (sesion === s) ui.fin(false, "Sincronización cancelada.");
+        return;
+      }
+      if (s.captura.disponible()) return espn ? sincronizarESPN(s, ui, espn.N, espn.vivo) : sincronizarDirecto(s, ui);
       s.rep.silenciar(false);
+      s.cancelar = null;
     }
     return sincronizarClasico(ui);
+  }
+
+  /*
+    Método ESPN, sin pasos para el usuario:
+      - La radio: se transcriben pedazos de 30 s de su memoria corta (de los que ESPN ya publicó las
+        jugadas) y se busca la cadena de jugadores nombrados en la lista de ESPN (motor.anclar). Eso dice
+        cuánto atrasada viene la radio. Queda anotado mientras la radio no se corte (sirve para la próxima vez).
+      - La tele: el micrófono la escucha 40 s (60 s si nombra pocos jugadores), con la radio callada, y se
+        hace lo mismo. Después la radio vuelve a sonar mientras la app espera que ESPN publique esas jugadas
+        (hasta ~2,5 min).
+      - Con los dos desfases: X = horaTele - posiciónRadio, y se aplica igual que en los otros métodos.
+    Los relojes: la tele se mide con el reloj del dispositivo pasado a hora real (K); la radio, con la
+    posición del reproductor. Si el reloj del dispositivo está corrido, el error se cancela en X.
+  */
+  async function sincronizarESPN(s, ui, N, vivo) {
+    const cancelar = s.cancelar || (s.cancelar = { cancelado: false });
+    const chequear = () => { if (cancelar.cancelado || sesion !== s) throw new Error("cancelado"); };
+    const rep = s.rep, cap = s.captura, M = window.RPTMotor;
+    const K = Date.now() / 1000 - ahora();               // reloj interno -> hora real (según el dispositivo)
+    let grabando = false, avisar = null, mudo = false;
+    mantenerPantalla("sincronizar", true);
+    const T0 = ahora();
+    const tele = [], relato = [], hechos = [];
+    let anclaTele = null, anclaRadio = null, nivelBajo = true;
+    try {
+      const iaLista = ia.asegurar((p, total) => ui.descarga(p, total));
+      ui.paso(0, "Pidiendo permiso para usar el micrófono…");
+      await grabador.iniciar();
+      chequear();
+      rep.silenciar(true); mudo = true;                  // el celu se calla; la radio sigue entrando a la memoria
+      if (!rep.sonando()) await rep.play();
+      chequear();
+
+      // Dónde puede estar cada desfase (D = momento en la tele o la radio - hora real de la jugada)
+      const c = rep.pos() - (K + ahora());              // posición de la radio - hora real, mientras suena de corrido
+      const rangoRadio = [c - 40, c + 180 + Math.max(0, s.retenido || 0)];
+      const rangoTele = [-40, 200];                     // la tele va de 0 a ~3 min atrasada (más el error del reloj)
+      let jugadas = M.marcarJugadas(vivo.items(), N);
+      let consultado = ahora();
+
+      // ¿La radio ya se ubicó antes y no se cortó desde entonces? Entonces no hace falta de nuevo.
+      const previa = s.anclaRadio;
+      if (previa && previa.gen === cap.generacion && ahora() - previa.hora < 20 * 60) anclaRadio = { ok: true, D: previa.D, n: previa.n, pares: [], recordada: true };
+
+      // ---- La tele: de a 20 s (con menos Whisper entiende peor), hasta ubicarla o hasta 2 minutos ----
+      // ESPN publica las jugadas ~1 minuto después: mientras tanto se sigue escuchando, y apenas se la
+      // ubica se deja de escuchar.
+      const MAX_TELE = 120;
+      const trozos = [];
+      let teleSeg = 0, finTele = null, pararTele = false;
+      const señal = { get cancelado() { return cancelar.cancelado || pararTele; } };
+      grabando = true;
+      ui.paso(1, "Escuchando la tele… Dejala con volumen y el celu cerca. Puede tardar uno o dos minutos: espero a que el partido publique esas jugadas.", [0, .6]);
+      (async () => {
+        try {
+          while (!pararTele && teleSeg < MAX_TELE) {
+            const t = await grabador.grabar(20, p => ui.progreso((teleSeg + 20 * p) / MAX_TELE), señal);
+            teleSeg += 20; trozos.push(t);
+            if (avisar) { avisar(); avisar = null; }
+          }
+        } catch {} finally { grabando = false; finTele = ahora(); if (avisar) { avisar(); avisar = null; } }
+      })();
+      // Deja de escuchar la tele: se cierra el micrófono y la radio vuelve a sonar
+      const dejarDeEscuchar = () => {
+        pararTele = true; grabando = false;
+        if (finTele == null) finTele = ahora();
+        grabador.detener();
+        if (mudo) { rep.silenciar(false); mudo = false; }
+      };
+
+      // Próximo pedazo de 30 s de la radio cuyas jugadas ESPN ya publicó (el más nuevo que falte)
+      function proximaVentana() {
+        const rr = cap.rango(), u = vivo.ultimaHora();
+        if (!rr || !u) return null;
+        const limite = Math.min(rr[1], rep.pos() - (K + ahora() - u));   // lo que sonaba cuando pasó la última jugada publicada
+        for (let b = limite; b - 30 >= rr[0] - 0.01; b -= 5) {
+          const a = b - 30;
+          const pisa = hechos.reduce((acc, [x, y]) => acc + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
+          if (pisa <= 5) return { a, b };
+        }
+        return null;
+      }
+      const intentarRadio = () => { if (!(anclaRadio && anclaRadio.ok)) anclaRadio = M.anclar(relato, jugadas, { rango: rangoRadio, minimo: 4, margen: 2 }); };
+      const intentarTele = () => { anclaTele = M.anclar(tele, jugadas, { rango: rangoTele, minimo: 4, margen: 2 }); };
+      let ventanasRadio = 0, avisado = false;
+      const teleOk = () => anclaTele && anclaTele.ok, radioOk = () => anclaRadio && anclaRadio.ok;
+
+      for (;;) {
+        chequear();
+        // 0) Jugadas nuevas de ESPN cada 15 s
+        if (ahora() - consultado >= 15) {
+          consultado = ahora();
+          if (await vivo.actualizar()) { jugadas = M.marcarJugadas(vivo.items(), N); if (tele.length) intentarTele(); if (relato.length) intentarRadio(); }
+          chequear();
+        }
+        // Tele ubicada: no hace falta escucharla más
+        if (teleOk() && !pararTele) dejarDeEscuchar();
+        if (pararTele && !avisado) {
+          avisado = true;
+          ui.paso(2, teleOk()
+            ? (radioOk() ? "¡Listo! Ya ubiqué la tele y la radio." : "Ya ubiqué la tele. Ahora ubico la radio… (la radio ya suena de nuevo)")
+            : "Ya escuché la tele. Espero que el partido publique esas jugadas: puede tardar hasta 2 minutos. Mientras tanto, la radio sigue sonando.", [.6, .97, true]);
+        }
+        if (teleOk() && radioOk()) break;
+        // 1) Lo que se grabó de la tele, apenas está
+        if (trozos.length) {
+          const t = trozos.shift();
+          if (t.nivel > 0.004) nivelBajo = false;
+          await iaLista; chequear();
+          const rt = await ia.transcribir(t.audio);
+          chequear();
+          ui.texto("tele", rt.texto, true);
+          tele.push(...M.tokenizar(rt.chunks, K + t.inicio, N));
+          intentarTele();
+          continue;
+        }
+        // 2) La radio, mientras no esté ubicada (hasta 10 pedazos = 5 minutos)
+        if (!radioOk() && ventanasRadio < 10) {
+          const v = proximaVentana();
+          if (v) {
+            hechos.push([v.a, v.b]);
+            const rec = cap.recorte(v.a, v.b);
+            if (rec && rec.audio.length >= 20 * 16000) {
+              ventanasRadio++;
+              await iaLista; chequear();
+              const rr = await ia.transcribir(rec.audio);
+              chequear();
+              ui.texto("relato", rr.texto, true);
+              relato.push(...M.tokenizar(rr.chunks, rec.inicio, N));
+              intentarRadio();
+            }
+            continue;
+          }
+        }
+        // 3) Mientras se escucha la tele, se espera el próximo pedazo
+        if (grabando) { await new Promise(res => { avisar = res; setTimeout(res, 1000); }); continue; }
+        // 4) Ya se escuchó la tele (2 minutos): la radio vuelve a sonar y se esperan las últimas jugadas
+        if (!pararTele) { dejarDeEscuchar(); continue; }
+        if (ahora() - finTele > 150) break;
+        await esperar(1);
+      }
+      dejarDeEscuchar();
+
+      const jug = l => [...new Set(l.filter(x => x.jugador).map(x => x.jugador))].slice(0, 8).join(", ") || "ninguno";
+      // Para revisar desde la consola (no se manda a ningún lado): qué jugadores se oyeron y cuándo
+      const oidos = l => l.filter(x => x.jugador).map(x => ({ jugador: x.jugador, dicho: x.raw, t: +x.t.toFixed(1) }));
+      s.diagnostico = { metodo: "espn", segundos: ahora() - T0, teleSeg, tele: anclaTele, radio: anclaRadio, ventanasRadio, jugadas: jugadas.length, partido: N.partido, oidoTele: oidos(tele), oidoRadio: oidos(relato), K };
+      if (!teleOk() || !radioOk()) {
+        let msg;
+        if (!teleOk() && nivelBajo) msg = "La tele se escuchó muy bajo. <strong>Subí el volumen de la tele</strong>, acercá el celu y probá de nuevo.";
+        else if (!teleOk()) msg = "No pude ubicar lo que escuché de la tele en las jugadas del partido. Probá de nuevo en un momento con la pelota en juego (no en una pausa ni en una repetición).";
+        else msg = "Ubiqué la tele, pero no la radio: puede que haya estado en una tanda de publicidad. Probá de nuevo en unos minutos.";
+        ui.fin(false, msg + `<br><small>Jugadores que reconocí · en la tele: ${esc(jug(tele))} · en la radio: ${esc(jug(relato))}</small>`);
+        return;
+      }
+      if (!anclaRadio.recordada) s.anclaRadio = { D: anclaRadio.D, n: anclaRadio.n, gen: cap.generacion, hora: ahora() };
+
+      // ---- Aplicar ----
+      const X = anclaTele.D - K - anclaRadio.D;           // = horaTele - posiciónRadio (como en los otros métodos)
+      const adelanto = X - (ahora() - rep.pos());        // cuánto más hay que retener la radio desde cómo suena ahora
+      Object.assign(s.diagnostico, { X, adelanto });
+      const mem = Memoria.leer(s.clave);
+      const deseado = s.retenido + adelanto;            // lo que se guarda en la memoria de retrasos
+      if (adelanto > 0.5) ui.paso(2, `¡Las encontré! Atrasando la radio ${fmt(adelanto)} s…`, [.97, .99]);
+      const faltante = await mover(s, -adelanto, { reanudar: true });
+      const dato = Memoria.guardar(s.clave, deseado, mem ? 0.4 : 1);
+      ui.memoria(dato);
+
+      const nombres = anclaTele.pares.map(p => p.jugador).filter((x, i, l) => l.indexOf(x) === i).slice(0, 5).join(" → ");
+      const detalle = `<br><small>Jugadas del partido que reconocí en la tele: ${esc(nombres)} (${anclaTele.n}) · en la radio: ${anclaRadio.recordada ? "ya la tenía ubicada" : anclaRadio.n}</small>`;
+      if (faltante > 0.5) {
+        ui.fin(true, `La radio va <strong>${fmt(faltante)} s atrasada</strong> respecto de tu tele y no se puede adelantar. Si podés, <strong>pausá la tele ${Math.round(faltante)} segundos</strong> y después ajustá con los botones.` + detalle, true);
+      } else {
+        ui.fin(true, `¡Sincronizado! La radio iba <strong>${fmt(deseado)} s ${deseado >= 0 ? "adelantada" : "atrasada"}</strong> respecto de tu tele. Ya podés <strong>silenciar la tele</strong>.` + detalle);
+      }
+    } catch (e) {
+      if (mudo) rep.silenciar(false);
+      if (String(e.message) === "cancelado") { if (sesion === s) ui.fin(false, "Sincronización cancelada."); }
+      else {
+        console.error(e);
+        ui.fin(false, e && e.name === "NotAllowedError" ? "No hay permiso para usar el micrófono. Habilitalo en el navegador y probá de nuevo." : "Algo falló: " + esc(e.message || e));
+      }
+    } finally {
+      grabando = false;
+      grabador.detener();
+      mantenerPantalla("sincronizar", false);
+      s.cancelar = null;
+    }
   }
 
   /*
@@ -665,7 +954,7 @@
     Igual que en el clásico: X = horaTele - posiciónRelato; después el relato va a la posición (ahora - X).
   */
   async function sincronizarDirecto(s, ui) {
-    const cancelar = { cancelado: false };
+    const cancelar = s.cancelar || { cancelado: false };
     s.cancelar = cancelar;
     const chequear = () => { if (cancelar.cancelado || sesion !== s) throw new Error("cancelado"); };
     const rep = s.rep, cap = s.captura, M = window.RPTMotor;
@@ -975,5 +1264,5 @@
   function esc(t) { return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
   // _diag: solo para revisar cosas desde la consola del navegador (no manda nada a ningún lado)
-  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; } } };
+  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; }, prepararESPN, JugadasEnVivo } };
 })();

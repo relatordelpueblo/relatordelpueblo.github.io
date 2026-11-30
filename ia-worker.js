@@ -134,6 +134,16 @@ self.onmessage = async (ev) => {
       }
       let chunks = salida.chunks || [];
       if (precision === "frase") chunks = repartirPalabras(chunks);
+      // Con tiempos por palabra, Whisper a veces corta después de 2 o 3 palabras aunque haya relato todo
+      // el pedazo (pasó en 1 de cada 4 pedazos de radio en pruebas reales). Pidiendo tiempos por frase sí
+      // lo transcribe entero: si salió casi vacío, se repite así y se queda con lo que tenga más palabras.
+      if (precision === "palabra" && chunks.length < Math.max(6, dur * 0.8)) {
+        try {
+          const otra = await t(m.audio, { language: "spanish", task: "transcribe", return_timestamps: true, ...trocear });
+          const repartidas = repartirPalabras(otra.chunks || []);
+          if (repartidas.length > chunks.length * 2) { salida = otra; chunks = repartidas; precision = "frase"; }
+        } catch {}
+      }
       self.postMessage({ tipo: "resultado", id: m.id, chunks, texto: salida.text || "", precision });
     }
   } catch (e) {
