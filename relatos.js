@@ -37,7 +37,12 @@ window.RPT_EQUIPOS = [
     id: "boca", nombre: "Boca Juniors", corto: "BOC", forma: "escudoU", activo: true,
     escudo: { tipo: "franja-h", colores: ["#0b3d91", "#f5c400"] },
     relatos: [
-      { nombre: "Radio Del Plata (AM 1030)", relator: "Daniel Mollo", tipo: "radio", url: "https://streaming01.shockmedia.com.ar:10217/stream", lugar: "cancha", verificar: false },
+      // Mollo dejó Del Plata: desde enero de 2026 relata a Boca en Splendid AM 990, con Roberto Leto en los
+      // comentarios (diarioelnorte.com.ar, 23/1/2026). El 29/11/2026 Del Plata pasaba otro programa durante el partido.
+      { nombre: "Splendid (AM 990)", relator: "Daniel Mollo", tipo: "radio", url: "https://playerservices.streamtheworld.com/api/livestream-redirect/AM990AAC.aac", lugar: "cancha", verificar: false },
+      // "Relator oficial de la campaña de Boca" en Continental desde abril de 2025 (bragadoinforma.com.ar)
+      { nombre: "Radio Continental (AM 590)", relator: "Julio Pavoni", tipo: "radio", url: "https://frontend.radiohdvivo.com/continental/live", lugar: "cancha", verificar: false },
+      // Transmite los partidos en vivo por YouTube (por ejemplo, Boca–Gimnasia del 29/11/2026)
       { nombre: "Planeta Boca Juniors", relator: "Luciano Cofano", tipo: "youtube", url: "https://www.youtube.com/channel/UCKLmFYyYG40mSkamRNcMXRw", lugar: "estudio", verificar: false }
     ]
   },
@@ -89,12 +94,15 @@ window.RPT_EQUIPOS = [
   { id: "newells", nombre: "Newell's Old Boys", corto: "NOB", forma: "recto", activo: false, escudo: { tipo: "mitad", colores: ["#111111", "#d0021b"] } },
   {
     id: "platense", nombre: "Platense", corto: "PLA", forma: "recto", activo: true, escudo: { tipo: "franja-h", colores: ["#ffffff", "#5a3a22"] },
-    // Medios partidarios según el listado oficial del club (cap.org.ar/medios-partidarios)
+    // Medios partidarios según el listado oficial del club (cap.org.ar/medios-partidarios), revisado el 30/11/2026
     relatos: [
-      { nombre: "Deportense (AM 680)", relator: "Jhonatan Sluzker", tipo: "radio", url: "", lugar: "cancha", verificar: true },
-      // Cadena Uno solo transmite con video: suena bien pero gasta muchos datos en el celular
-      { nombre: "Platense de Primera (AM 1240)", relator: "Alejandro Rodríguez", tipo: "radio", url: "https://tv.streamcasthd.com:3008/live/cadenaunoam1240live.m3u8", lugar: "cancha", verificar: true },
-      { nombre: "Platense a lo Ancho (Web)", relator: "", tipo: "radio", url: "", lugar: "cancha", verificar: true }
+      // Transmite todos los partidos en vivo por su canal de YouTube ("Transmisión RADIAL en vivo"), de local, de
+      // visitante y por Copa Argentina (semifinal del 29/10/2026). En AM 1240 Cadena Uno solo tiene un programa semanal.
+      { nombre: "Platense de Primera", relator: "Alejandro Rodríguez", tipo: "youtube", url: "https://www.youtube.com/channel/UCKcO6NReHhDHwoPjAeoI6PA", lugar: "cancha", verificar: false },
+      // Transmite por AM 680 Radio Magna (General San Martín), pero la web de la radio y la de Deportense ya no
+      // existen y no se encontró un link de audio: queda oculto hasta conseguirlo (el usuario puede pegar uno)
+      { nombre: "Deportense (AM 680)", relator: "Jhonatan Sluzker", tipo: "radio", url: "", lugar: "cancha", verificar: true }
+      // "Platense a lo Ancho" dejó de transmitir los partidos en 2019 (filo.news, 8/10/2019) y su web ya no existe
     ]
   },
   {

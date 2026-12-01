@@ -742,6 +742,10 @@
       if (!await vivo.actualizar()) return null;
       const u = vivo.ultimaHora();
       if (!u || ya / 1000 - u > 6 * 60) return null;
+      // Hace falta el detalle jugada por jugada (~13 por minuto). En algunos torneos ESPN publica solo goles,
+      // tarjetas y cambios (por ejemplo, la Copa Argentina): ahí no sirve y se usa el método de siempre.
+      const recientes = vivo.items().filter(p => { const w = Date.parse(p.wallclock) / 1000; return isFinite(w) && ya / 1000 - w < 15 * 60; }).length;
+      if (recientes < 40) return null;
       return { N, vivo };
     } catch { return null; }
   }
