@@ -520,6 +520,18 @@
       let reintentos = 0;
       let yaSono = false;
       audio.addEventListener("playing", () => { yaSono = true; });
+      // Si la radio se corta y se reconecta, vuelve al vivo y pierde el retraso aplicado: se vuelve a aplicar
+      // apenas suena (si hay jugadas de ESPN, después se afina sola en segundo plano).
+      audio.addEventListener("emptied", () => {
+        const s = sesion;
+        if (s && s.rep && s.rep.a === audio && s.retenido > 0.3 && !s.cancelar) { s.reaplicar = s.retenido; s.retenido = 0; }
+      });
+      audio.addEventListener("playing", () => {
+        const s = sesion;
+        if (!s || !s.rep || s.rep.a !== audio || !s.reaplicar) return;
+        const x = s.reaplicar; s.reaplicar = 0;
+        if (!s.cancelar) reaplicarRetraso(s, x);
+      });
       audio.addEventListener("error", () => {
         if (!audio.error || audio.error.code === 1) return;          // 1 = cancelado por nosotros, no es un error real
         if (audio.crossOrigin && !yaSono) {
@@ -566,6 +578,41 @@
     // Ya quedó sincronizado con lo que se recordaba: se muestra así (con el ajuste fino y "volver a sincronizar")
     if (s.ui.recordado && !s.cancelar) s.ui.recordado(adelanto);
     else s.ui.aviso(`Retraso recordado aplicado: ${fmt(adelanto)} s. Si no coincide, tocá SINCRONIZAR.`);
+  }
+
+  async function reaplicarRetraso(s, x) {
+    await esperar(1);
+    if (sesion !== s || s.cancelar) return;
+    s.ui.aviso(`La radio se reconectó: vuelvo a aplicar el retraso (${fmt(x)} s)…`);
+    await mover(s, -x, { interrumpible: true });
+    if (sesion === s && !s.cancelar) s.ui.aviso(`La radio se reconectó y volví a aplicar el retraso de ${fmt(x)} s. Si no coincide, ajustalo con los botones.`);
+  }
+
+  // Cada vez que la radio se reconecta su posición vuelve a empezar: lo que el usuario ajustó o confirmó
+  // vale para esa "vuelta" de la radio (para YouTube, siempre la misma)
+  const vueltaDe = s => s.captura ? s.captura.generacion : 0;
+
+  /*
+    El usuario confirma que quedó bien sincronizado ("Está bien así"):
+      - se guarda ese retraso tal cual en la memoria de este relato (sin promediar con los anteriores);
+      - la app deja de trabajar en segundo plano y no vuelve a ajustar sola (hasta que la radio se reconecte);
+      - si el relato estaba ubicado en las jugadas de ESPN, se recalcula el atraso de la tele con lo que el
+        usuario confirmó de oído: así la próxima radio que elija se sincroniza sola con ese valor.
+  */
+  function confirmar() {
+    const s = sesion;
+    if (!s) return null;
+    s.confirmado = vueltaDe(s);
+    s.ui.memoria(Memoria.guardar(s.clave, s.retenido, 1));
+    const ub = radioUbicada(s);
+    const Drel = ub ? ub.D : (s.relD && s.relD.vuelta === vueltaDe(s) ? s.relD.D : null);
+    let tele = false;
+    if (Drel != null && s.rep.sonando()) {
+      const K = Date.now() / 1000 - ahora();
+      AtrasoTele.guardar(s.clave, K + ahora() - s.rep.pos() + Drel);
+      tele = true;
+    }
+    return { tele };
   }
 
   function desmontar() {
@@ -870,6 +917,7 @@
     while (sesion === s && s.captura && s.captura.activa) {
       try {
         if (s.cancelar || ajustando || !s.rep.sonando() || !s.captura.disponible()) { await esperar(5); continue; }
+        if (s.confirmado === vueltaDe(s)) { await esperar(10); continue; }   // el usuario confirmó: no se toca más
         if (!espn) {
           if (buscado && ahora() - buscado < 120) { await esperar(5); continue; }
           buscado = ahora();
@@ -901,7 +949,7 @@
   // (salvo que el usuario ya haya ajustado a mano: ahí manda él).
   async function aplicarConTeleRecordada(s, K) {
     const tele = AtrasoTele.leer(s.clave, 6), a = radioUbicada(s);
-    if (!tele || !a || s.cancelar || s.ajustadoAMano) return;
+    if (!tele || !a || s.cancelar || s.ajustadoAMano === vueltaDe(s) || s.confirmado === vueltaDe(s)) return;
     if (s.sincD != null && Math.abs(a.D - s.sincD) < 1) return;   // ya está aplicada esta ubicación (o una casi igual)
     const primera = s.sincD == null;
     s.sincD = a.D;
@@ -1110,7 +1158,7 @@
       const radio = estadoRadio(s);
       const radioOk = () => !!radioUbicada(s);
       const paso = () => pasoRadio(s, N, vivo, K, chequear, t => ui.texto("relato", t, true), true);   // afinar queda para el segundo plano
-      s.ajustadoAMano = false;                           // sincronización nueva: lo que se afine después vale
+      s.ajustadoAMano = s.confirmado = null;             // sincronización nueva: lo que se afine después vale
       // Si el atraso de esta tele se midió antes, se busca cerca (±20 s) y alcanzan 3 nombres en vez de 4
       const previa = AtrasoTele.leer(s.clave, 24 * 60);
       const rangoTele = previa ? [previa.D - 20, previa.D + 20] : [-40, 200];
@@ -1269,6 +1317,7 @@
         return;
       }
       // Para la próxima vez (si se recarga la página): el atraso del relato en hora de emisión de YouTube
+      s.relD = { D: rRel.ancla.D, vuelta: vueltaDe(s) };   // por si después el usuario confirma ("Está bien así")
       const off = rep.refOffset ? rep.refOffset() : null;
       if (off != null) AtrasoRelato.guardar(s.clave, rRel.ancla.D + off);
 
@@ -1624,7 +1673,7 @@
     const s = sesion; if (!s) return;
     if (!ajustando && !s.rep.sonando()) { s.ui.aviso("Primero poné play al relato."); return; }
     ajustePendiente += segundos;
-    s.ajustadoAMano = true;                              // lo que afine la app en segundo plano ya no lo pisa
+    s.ajustadoAMano = vueltaDe(s);                       // lo que afine la app en segundo plano ya no lo pisa
     if (ajustando) return;
     ajustando = true;
     try {
@@ -1645,5 +1694,5 @@
   function esc(t) { return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
   // _diag: solo para revisar cosas desde la consola del navegador (no manda nada a ningún lado)
-  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; }, prepararESPN, JugadasEnVivo, AtrasoTele, AtrasoRelato, radioUbicada } };
+  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, confirmar, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; }, prepararESPN, JugadasEnVivo, AtrasoTele, AtrasoRelato, radioUbicada } };
 })();

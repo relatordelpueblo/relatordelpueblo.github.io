@@ -244,6 +244,8 @@
   .ajuste .rotulos { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; font-family: var(--chica); font-size: 10px; text-align: center; margin-top: 5px; color: var(--marron); }
   .ajuste .rotulos span:nth-child(2) { min-width: 74px; }
   .mem { font-family: var(--chica); font-size: 11px; text-align: center; margin-top: 12px; opacity: .85; line-height: 1.4; }
+  .sync.confirmar { background: var(--papel); }
+  .confirmado { font-family: var(--chica); font-size: 12px; text-align: center; margin-top: 14px; line-height: 1.45; }
   .cambiar-tv { display: block; margin: 12px auto 0; background: none; border: 0; color: inherit; font-family: var(--chica); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; opacity: .85; cursor: pointer; padding: 6px; }
   .listo { text-align: center; margin-top: 10px; }
   /* "¡Sincronizado!" pintado con la bandera del equipo (las franjas se ponen desde el código) */
@@ -918,6 +920,16 @@
       </div>
       <div class="rotulos"><span>Atrasar relato</span><span>ajuste</span><span>Adelantar relato</span></div>
     </div>`;
+  // "Está bien así": el usuario confirma que quedó sincronizado (la app guarda ese retraso tal cual y deja de
+  // ajustar sola en segundo plano)
+  const confirmarHTML = () => `<button class="sync chica confirmar" id="confirmarBtn" type="button">✔ Está bien así</button>`;
+  function conectarConfirmar() {
+    const b = $("confirmarBtn"); if (!b) return;
+    b.onclick = () => {
+      const r = window.RPTSync.confirmar ? window.RPTSync.confirmar() : null;
+      b.outerHTML = `<div class="confirmado">✔ Listo, queda así: la app no lo toca más${r && r.tele ? " y ya sabe exactamente cuánto atrasa tu tele, para la próxima radio" : ""}.</div>`;
+    };
+  }
   let ajusteTotal = 0;   // lo que el usuario movió a mano desde la última sincronización (positivo = atrasado)
   function conectarAjuste() {
     $("zona").querySelectorAll("[data-aj]").forEach(b => b.onclick = () => window.RPTSync.ajusteManual(Number(b.dataset.aj)));
@@ -1052,6 +1064,7 @@
           <div class="listo"><div class="t" id="listoTitulo">¡Sincronizado!</div><div class="s">${html.replace(/^¡Sincronizado!\s*/, "").replace("<br><small>", "<small>")}</div></div>
           <div class="desplegar">${ajusteHTML()}</div>
           <div class="mem" id="mem">${esc(memoriaTexto)}</div>
+          ${confirmarHTML()}
           <button class="sync chica" id="otraVez" type="button">Volver a sincronizar</button>`;
         pintarConBandera($("listoTitulo"), st.cod);
       } else {
@@ -1062,7 +1075,7 @@
           <div class="mem" id="mem">${esc(memoriaTexto)}</div>`;
       }
       $("otraVez").onclick = () => window.RPTSync.sincronizar(ui);
-      conectarAjuste();
+      conectarAjuste(); conectarConfirmar();
     },
     // Al volver a entrar: ya se aplicó el retraso recordado para esta radio y esta forma de ver el partido,
     // así que se muestra directamente como sincronizado (con el ajuste fino y la opción de sincronizar de nuevo)
@@ -1079,12 +1092,13 @@
         <div class="listo"><div class="t" id="listoTitulo">¡Sincronizado!</div><div class="s">${texto}<small>Si no coincide con la imagen, ajustalo con los botones o volvé a sincronizar.</small></div></div>
         <div class="desplegar">${ajusteHTML()}</div>
         <div class="mem" id="mem">${esc(memoriaTexto)}</div>
+        ${confirmarHTML()}
         <button class="sync chica" id="otraVez" type="button">Volver a sincronizar</button>
         <button class="cambiar-tv" id="cambiarTV" type="button">Cambiar cómo veo el partido</button>`;
       pintarConBandera($("listoTitulo"), st.cod);
       $("otraVez").onclick = () => window.RPTSync.sincronizar(ui);
       $("cambiarTV").onclick = () => zonaLista();
-      conectarAjuste();
+      conectarAjuste(); conectarConfirmar();
     },
     // sync.js avisa cada ajuste a mano que logró aplicar
     ajustado(paso) {
