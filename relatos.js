@@ -118,8 +118,10 @@ window.RPT_EQUIPOS = [
     id: "river", nombre: "River Plate", corto: "RIV", forma: "redondo", activo: true,
     escudo: { tipo: "banda", colores: ["#ffffff", "#e30613"] },
     relatos: [
-      // En 2026 Costa Febre relata a River por El Destape (según La Nación, enero 2026). Más Radio 107.5 ya no transmite.
-      { nombre: "El Destape Radio (AM 1070)", relator: "Lito Costa Febre", tipo: "radio", url: "https://live-ar1.cdnrad.com/hls/radio-2123/live.m3u8", lugar: "cancha", verificar: false },
+      // Costa Febre volvió a Radio del Plata desde el Torneo Clausura 2026 (debutó el 25/7 con River–Barracas;
+      // notidial.com, 25/7/2026, y su Instagram). Antes, en el Apertura 2026, relataba por El Destape.
+      // El link es el que usa la página oficial (amdelplata.com) y deja leer su audio.
+      { nombre: "Radio del Plata (AM 1030)", relator: "Lito Costa Febre", tipo: "radio", url: "https://streaming01.shockmedia.com.ar:10217/stream", lugar: "cancha", verificar: false },
       { nombre: "Costa Febre Monumental", relator: "Lito Costa Febre", tipo: "youtube", url: "https://www.youtube.com/channel/UCzbLuIuaZLt7JhJ_aI6mMXA", lugar: "cancha", verificar: false },
       { nombre: "La Página Millonaria", relator: "Renzo Pantich",tipo: "youtube", url: "https://www.youtube.com/channel/UCCFy6nNa53k6NyFHTZrFHRw", lugar: "cancha", verificar: false }
     ]
