@@ -245,6 +245,14 @@
   .ajuste .rotulos span:nth-child(2) { min-width: 74px; }
   .mem { font-family: var(--chica); font-size: 11px; text-align: center; margin-top: 12px; opacity: .85; line-height: 1.4; }
   .sync.confirmar { background: var(--papel); }
+  .ajuste .fila5 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+  .tecla5 { height: 42px; display: flex; align-items: center; justify-content: center; gap: 6px; background: #b9ab8f; border: 2px solid var(--tinta); border-radius: 3px; cursor: pointer; box-shadow: inset 0 -3px 0 rgba(0,0,0,.15); color: var(--tinta); font-family: var(--chica); font-weight: 700; font-size: 15px; padding: 0 6px; }
+  .tecla5 svg { width: 24px; height: 16px; }
+  .tecla5:active { background: var(--papel); box-shadow: inset 0 3px 0 rgba(0,0,0,.18); }
+  .sugerencia { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--papel); color: var(--tinta); padding: 8px 10px; font-size: 14px; box-shadow: 0 4px 0 rgba(0,0,0,.18); }
+  .sugerencia > div { flex: 1; line-height: 1.3; }
+  .sugerencia small { display: block; font-size: 11px; color: #6d6553; }
+  .sugerencia button { font-family: "Barlow Condensed"; font-weight: 700; font-size: 16px; padding: 8px 12px; border: 2px solid var(--tinta); background: var(--tinta); color: var(--papel); cursor: pointer; }
   .confirmado { font-family: var(--chica); font-size: 12px; text-align: center; margin-top: 14px; line-height: 1.45; }
   .cambiar-tv { display: block; margin: 12px auto 0; background: none; border: 0; color: inherit; font-family: var(--chica); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; opacity: .85; cursor: pointer; padding: 6px; }
   .listo { text-align: center; margin-top: 10px; }
@@ -911,15 +919,48 @@
   // Ajuste fino (solo después de sincronizar): ◀◀ atrasa el relato, ▶▶ lo adelanta, de a medio segundo
   const REBOBINAR = `<svg viewBox="0 0 30 20"><path d="M14 3v14L3 10zM27 3v14L16 10z" fill="currentColor"/></svg>`;
   const ADELANTAR = `<svg viewBox="0 0 30 20"><path d="M3 3v14l11-7zM16 3v14l11-7z" fill="currentColor"/></svg>`;
-  const textoContador = s => s === 0 ? "0,0 s" : `${s > 0 ? "−" : "+"}${Math.abs(s).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
-  const ajusteHTML = () => `<div class="ajuste">
+  const unDecimal = x => Math.abs(x).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // En el ajuste a mano el contador muestra el retraso total del relato; después de sincronizar, lo que se tocó
+  let modoManual = false;
+  const textoContador = s => modoManual ? `${unDecimal(s)} s` : s === 0 ? "0,0 s" : `${s > 0 ? "−" : "+"}${unDecimal(s)} s`;
+  const ajusteHTML = (grande) => `<div class="ajuste">
+      ${grande ? `<div class="fila5">
+        <button type="button" class="tecla5" data-aj="5" aria-label="Atrasar el relato 5 segundos">${REBOBINAR} 5 s</button>
+        <button type="button" class="tecla5" data-aj="-5" aria-label="Adelantar el relato 5 segundos">5 s ${ADELANTAR}</button>
+      </div>` : ""}
       <div class="fila">
         <button type="button" class="tecla" data-aj="0.5" aria-label="Atrasar el relato medio segundo">${REBOBINAR}</button>
         <div class="contador" id="contador">${textoContador(ajusteTotal)}</div>
         <button type="button" class="tecla" data-aj="-0.5" aria-label="Adelantar el relato medio segundo">${ADELANTAR}</button>
       </div>
-      <div class="rotulos"><span>Atrasar relato</span><span>ajuste</span><span>Adelantar relato</span></div>
+      <div class="rotulos"><span>Atrasar relato</span><span>${modoManual ? "retraso" : "ajuste"}</span><span>Adelantar relato</span></div>
     </div>`;
+  // Ajuste a mano: cuando la app no pudo sincronizar (o ya sabe que en este partido no va a poder). Sigue
+  // estando "Volver a intentar sincronizar".
+  function mostrarManual() {
+    modoManual = true;
+    const e = window.RPTSync.estado ? window.RPTSync.estado() : null;
+    ajusteTotal = e ? Math.round(e.retenido * 10) / 10 : 0;
+    const sug = window.RPTSync.sugerencia ? window.RPTSync.sugerencia() : null;
+    const deDonde = !sug ? "" : sug.base === "este" ? "lo que usaste antes con este relato y esta tele"
+      : sug.base === "tele" ? (sug.n > 1 ? `promedio de tus ${sug.n} sincronizaciones con esta tele` : "lo que usaste antes con esta tele y otro relato")
+      : (sug.n > 1 ? `promedio de tus ${sug.n} sincronizaciones anteriores` : "lo que usaste antes con otra tele");
+    $("zona").innerHTML = `
+      <div class="listo"><div class="t" id="manualTitulo">Ajuste a mano</div><div class="s">Silenciá la tele y escuchá el relato. Si canta las jugadas <strong>antes</strong> de que las veas, tocá <strong>atrasar</strong> hasta que coincidan.<small>Con los botones de 5 s te acercás rápido; con las flechas de abajo afinás de a medio segundo.</small></div></div>
+      ${sug && Math.abs(sug.valor - ajusteTotal) >= 1 ? `<div class="sugerencia" id="sugerencia"><div>Sugerencia: <strong>${unDecimal(sug.valor)} s</strong> de retraso<small>${deDonde}</small></div><button type="button" id="aplicarSug">Aplicar</button></div>` : ""}
+      ${ajusteHTML(true)}
+      <div class="mem" id="mem">${esc(memoriaTexto)}</div>
+      ${confirmarHTML()}
+      <button class="sync chica" id="otraVez" type="button">Volver a intentar sincronizar</button>`;
+    pintarConBandera($("manualTitulo"), st.cod);
+    if ($("aplicarSug")) $("aplicarSug").onclick = () => {
+      const ahora = window.RPTSync.estado ? window.RPTSync.estado() : null;
+      window.RPTSync.ajusteManual(sug.valor - (ahora ? ahora.retenido : 0));
+      $("sugerencia").remove();
+    };
+    $("otraVez").onclick = () => { modoManual = false; window.RPTSync.sincronizar(ui); };
+    conectarAjuste(); conectarConfirmar();
+  }
   // "Está bien así": el usuario confirma que quedó sincronizado (la app guarda ese retraso tal cual y deja de
   // ajustar sola en segundo plano)
   const confirmarHTML = () => `<button class="sync chica confirmar" id="confirmarBtn" type="button">✔ Está bien así</button>`;
@@ -1057,6 +1098,7 @@
     },
     mostrarFin(ok, html, advertencia) {
       pasoAfiche = -1;
+      modoManual = false;
       if (ok && !advertencia) {
         hincha("GOOOL", true);
         ajusteTotal = 0;
@@ -1069,10 +1111,16 @@
         pintarConBandera($("listoTitulo"), st.cod);
       } else {
         hincha(grito(st.cod));
+        // Siempre que no pudo sincronizar: probar de nuevo o ajustar a mano. Si ya sabía que en este partido
+        // no iba a poder, lo primero que ofrece es el ajuste a mano.
+        const sinDatos = advertencia && advertencia.sinDatos;
         $("zona").innerHTML = `
           <div class="hoja"><div class="det">${html}</div>
-            <div class="botones"><button class="pri" type="button" id="otraVez">Probar de nuevo</button></div></div>
+            <div class="botones">${sinDatos
+              ? `<button class="pri" type="button" id="aMano">Ajustar a mano</button><button type="button" id="otraVez">Intentar igual</button>`
+              : `<button class="pri" type="button" id="otraVez">Probar de nuevo</button><button type="button" id="aMano">Ajustar a mano</button>`}</div></div>
           <div class="mem" id="mem">${esc(memoriaTexto)}</div>`;
+        $("aMano").onclick = () => mostrarManual();
       }
       $("otraVez").onclick = () => window.RPTSync.sincronizar(ui);
       conectarAjuste(); conectarConfirmar();
@@ -1087,7 +1135,7 @@
       const texto = motivo === "ubicada" ? `Ubiqué la radio en las jugadas del partido y usé el atraso de tu tele que medí antes: la radio suena ${cuanto}.`
         : motivo === "youtube" ? `Usé lo que medí antes de este relato y de tu tele: el relato suena ${cuanto}.`
         : `Usé el retraso que recordaba para este relato y tu tele: suena ${cuanto}.`;
-      ajusteTotal = 0;
+      ajusteTotal = 0; modoManual = false;
       $("zona").innerHTML = `
         <div class="listo"><div class="t" id="listoTitulo">¡Sincronizado!</div><div class="s">${texto}<small>Si no coincide con la imagen, ajustalo con los botones o volvé a sincronizar.</small></div></div>
         <div class="desplegar">${ajusteHTML()}</div>
@@ -1160,6 +1208,10 @@
       if (P.get("demo") === "fin") {   // muestra la pantalla de "¡Sincronizado!" sin usar el micrófono (para probar el diseño)
         elegirRelato(Number(P.get("i") || 0));
         ui.mostrarFin(true, "¡Sincronizado! El relato venía <strong>12,4 s</strong> adelantado.");
+      } else if (P.get("demo") === "fallo" || P.get("demo") === "copa") {   // cuando no pudo sincronizar (o avisa que en este partido no va a poder)
+        elegirRelato(Number(P.get("i") || 0));
+        if (P.get("demo") === "copa") ui.mostrarFin(false, "En los partidos de <strong>Copa Argentina</strong> no se publican las jugadas al detalle, así que la app casi nunca logra sincronizar sola. Te conviene <strong>ajustarlo a mano</strong>: lo hacés una vez y la app lo recuerda para la próxima. Si querés, podés intentar igual.", { sinDatos: true });
+        else ui.mostrarFin(false, "No encontré la misma jugada en la tele y en el relato. Probá de nuevo en un momento con acción (no en una pausa del partido).");
       } else if (P.get("demo") === "recordado") {   // la pantalla que aparece al volver a entrar con un retraso recordado
         elegirRelato(Number(P.get("i") || 0), true); zonaLista(); ui.memoria({ adelanto: 11.1, n: 1 }); ui.recordado(11.1);
       } else if (P.get("demo") !== null) {   // muestra un relato elegido sin cargar el reproductor

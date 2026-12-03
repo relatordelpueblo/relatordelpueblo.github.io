@@ -615,6 +615,47 @@
     return { tele };
   }
 
+  // Para el ajuste a mano: cuánto está retenido el relato ahora
+  function estado() { const s = sesion; return s ? { retenido: s.retenido } : null; }
+
+  /*
+    Sugerencia para el ajuste a mano: con los retrasos que este dispositivo guardó antes (todo queda en el
+    celu, no se manda a ningún lado). Primero el de este mismo relato con esta tele; si no, el promedio de
+    los otros relatos con esta misma forma de ver el partido; si no, el promedio de todos.
+  */
+  function sugerencia() {
+    const s = sesion; if (!s) return null;
+    const tv = String(s.clave).split(".")[0], mismaTele = [], otras = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith("rpt.mem.")) continue;
+        const c = k.slice(8);
+        if (/^(tele|relato)\./.test(c) || c.startsWith("prueba")) continue;
+        const d = Memoria.leer(c);
+        if (!d || !isFinite(d.adelanto) || d.adelanto < 0.5 || d.adelanto > 240) continue;
+        if (c === s.clave) return { valor: d.adelanto, n: 1, base: "este" };
+        (c.split(".")[0] === tv ? mismaTele : otras).push(d.adelanto);
+      }
+    } catch { return null; }
+    const l = mismaTele.length ? mismaTele : otras;
+    if (!l.length) return null;
+    const prom = l.reduce((a, b) => a + b, 0) / l.length;
+    return { valor: Math.round(prom * 2) / 2, n: l.length, base: mismaTele.length ? "tele" : "todas" };
+  }
+
+  // Torneos en los que ESPN no publica las jugadas al detalle (solo goles, tarjetas y cambios): ahí la app
+  // casi nunca logra sincronizar sola, así que avisa antes de intentarlo
+  const SIN_DETALLE = { "arg.copa": "Copa Argentina" };
+  async function partidoSinDatos(s) {
+    try {
+      const N = await nombresDelPartido(s.relato), p = N && N.datos;
+      if (!p || !SIN_DETALLE[p.torneo]) return null;
+      const ini = Date.parse(p.inicio), ya = Date.now();
+      return ya > ini - 30 * 60e3 && ya < ini + 4 * 3600e3 ? SIN_DETALLE[p.torneo] : null;
+    } catch { return null; }
+  }
+
   function desmontar() {
     if (sesion && sesion.cancelar) sesion.cancelar.cancelado = true;
     if (sesion && sesion.captura) sesion.captura.cerrar();   // se borra la memoria corta del relato
@@ -1115,6 +1156,7 @@
       }
       const espn = await espnListo;
       if (cancelado()) return;
+      if (!espn && await avisarSinDatos(s, ui)) return;
       if (s.captura.disponible()) return espn ? sincronizarESPN(s, ui, espn.N, espn.vivo) : sincronizarDirecto(s, ui);
       s.rep.silenciar(false);
     } else {
@@ -1124,9 +1166,23 @@
       const espn = await Promise.race([prepararESPN(s), esperar(10).then(() => null)]);
       if (cancelado()) return;
       if (espn) return sincronizarESPNaire(s, ui, espn.N, espn.vivo);
+      if (await avisarSinDatos(s, ui)) return;
     }
     s.cancelar = null;
     return sincronizarClasico(ui);
+  }
+
+  // Partido sin jugadas al detalle (Copa Argentina): la primera vez se avisa y se ofrece ajustar a mano o
+  // intentar igual; si el usuario elige intentar igual, ya no se vuelve a avisar en esta sesión
+  async function avisarSinDatos(s, ui) {
+    if (s.avisoSinDatos) return false;
+    const torneo = await partidoSinDatos(s);
+    if (!torneo || sesion !== s) return false;
+    s.avisoSinDatos = true;
+    s.rep.silenciar(false);
+    s.cancelar = null;
+    ui.fin(false, `En los partidos de <strong>${esc(torneo)}</strong> no se publican las jugadas al detalle, así que la app casi nunca logra sincronizar sola. Te conviene <strong>ajustarlo a mano</strong>: lo hacés una vez y la app lo recuerda para la próxima. Si querés, podés intentar igual.`, { sinDatos: true });
+    return true;
   }
 
   /*
@@ -1694,5 +1750,5 @@
   function esc(t) { return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
   // _diag: solo para revisar cosas desde la consola del navegador (no manda nada a ningún lado)
-  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, confirmar, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; }, prepararESPN, JugadasEnVivo, AtrasoTele, AtrasoRelato, radioUbicada } };
+  window.RPTSync = { montar, desmontar, cambiarClave, sincronizar, ajusteManual, cancelar, confirmar, estado, sugerencia, Memoria, _diag: { sesion: () => sesion, ia, grabador, planteles: p => { planteles = p; plantelesHora = ahora() + 1e6; }, prepararESPN, JugadasEnVivo, AtrasoTele, AtrasoRelato, radioUbicada } };
 })();
